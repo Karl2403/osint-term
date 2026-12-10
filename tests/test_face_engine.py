@@ -143,3 +143,28 @@ def test_cli_escribe_informe_con_cobertura(tmp_path, capsys):
     assert rep["estado"] == "partial"
     assert set(rep["cobertura"]) == {"yandex", "search4faces"}
     assert rep["busqueda_inversa_manual"]
+
+
+RAW_YANDEX = FIX.parent / "raw_yandex.html"
+
+
+@pytest.mark.skipif(not RAW_YANDEX.exists(), reason="sin fixtures/raw_yandex.html")
+def test_parse_yandex_contra_fixture_real():
+    got = face.parse_yandex(RAW_YANDEX.read_text(encoding="utf-8"))
+    assert len(got) > 10
+    for x in got:
+        assert x["provider"] == "yandex"
+        assert x["source_page"].startswith("http")
+        assert x["thumbnail_url"].startswith("https://")
+        assert x["score"] is None
+        assert set(x) >= {"match_url", "title"}
+    assert any(x["match_url"].startswith("http") for x in got)
+
+
+def test_parse_yandex_sin_resultados_devuelve_vacio():
+    assert face.parse_yandex("") == []
+    assert face.parse_yandex("<html><title>Yandex Images</title></html>") == []
+
+
+def test_yandex_registrado():
+    assert "yandex" in face.PROVIDERS and face.PROVIDERS["yandex"].name == "yandex"

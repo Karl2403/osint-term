@@ -11,7 +11,9 @@ from __future__ import annotations
 import argparse
 import asyncio
 import hashlib
+import html
 import json
+import re
 import sys
 import time
 from collections.abc import Callable, Iterable
@@ -285,6 +287,75 @@ def consensus(matches: Iterable[Match]) -> list[dict[str, Any]]:
         res.append(c)
     res.sort(key=lambda c: (c["banda"] != "alta", -c["score"]))
     return res
+
+
+# ── proveedor: yandex ──────────────────────────────────────────────────
+YANDEX_URL = "https://yandex.com/images/search"
+YANDEX_FIXTURE = Path("fixtures/raw_yandex.html")
+
+
+_YANDEX_STATE = re.compile(r'<div class="Root" id="ImagesApp-[^"]*" data-state="([^"]*)"')
+
+
+def parse_yandex(raw_text: str) -> list[Match]:
+    """Extrae matches de la respuesta de Yandex. Función pura, sin red.
+
+    Los resultados van en el JSON del atributo data-state del bloque ImagesApp:
+    initialState.cbirSites.sites[] = {title, url, domain, thumb.url, originalImage.url}.
+    Yandex no da puntuación: score = None.
+    """
+    m = _YANDEX_STATE.search(raw_text)
+    if not m:
+        return []
+    try:
+        state = json.loads(html.unescape(m.group(1)))
+    except ValueError:
+        return []
+    sites = ((state.get("initialState") or {}).get("cbirSites") or {}).get("sites") or []
+    out: list[Match] = []
+    for s in sites:
+        page = s.get("url") or ""
+        if not page:
+            continue
+        thumb = (s.get("thumb") or {}).get("url") or ""
+        if thumb.startswith("//"):
+            thumb = "https:" + thumb
+        out.append(Match(provider="yandex", match_url=(s.get("originalImage") or {}).get("url") or "",
+                         source_page=page, thumbnail_url=thumb, score=None,
+                         title=s.get("title") or ""))
+    return out
+
+
+def yandex(crop_bytes: bytes, full_bytes: bytes) -> list[Match]:
+    """POST a Yandex con el recorte, guarda el crudo en datos/raw/ y devuelve parse_yandex(crudo).
+
+    Dos pasos, como su web: el POST (rpt/format en la URL) devuelve un cbirId en JSON;
+    el GET con cbir_page=sites devuelve el HTML de resultados, que es lo que se parsea.
+    """
+    req = json.dumps({"blocks": [{"block": "b-page_type_search-by-image__link"}]})
+    status, text = fetch(f"{YANDEX_URL}?{urlencode({'rpt': 'imageview', 'format': 'json', 'request': req})}",
+                         files={"upfile": ("blob", crop_bytes, "image/jpeg")})
+    check_fetch(status, text)
+    try:
+        cbir_id = json.loads(text)["blocks"][0]["params"]["cbirId"]
+    except (ValueError, KeyError, IndexError, TypeError):
+        raise Skipped("respuesta de subida sin cbirId") from None
+    status, text = fetch(f"{YANDEX_URL}?{urlencode({'rpt': 'imageview', 'cbir_id': cbir_id, 'cbir_page': 'sites'})}")
+    try:
+        YANDEX_FIXTURE.parent.mkdir(parents=True, exist_ok=True)
+        YANDEX_FIXTURE.write_text(text, encoding="utf-8")
+    except OSError:
+        pass
+    check_fetch(status, text)
+    return parse_yandex(text)
+
+
+class _FnProvider:
+    def __init__(self, name: str, fn: Callable[[bytes, bytes], list[Match]]) -> None:
+        self.name, self.search = name, fn
+
+
+PROVIDERS["yandex"] = _FnProvider("yandex", yandex)
 
 
 # ── cobertura y job ────────────────────────────────────────────────────

@@ -21,3 +21,9 @@ Límite conocido: solo se parsea la primera página de TinEye (10 imágenes), lo
 Bing (descartado, 2026-12-10): `/images/searchbyimage/upload` da 404; la subida de su web
 (`/images/search?view=detailv2&iss=sbiupload`) redirige a una búsqueda web de texto del nombre reconocido,
 sin coincidencias visuales fuera de su visor en JavaScript.
+
+## pimeyes, facecheck, lenso
+
+Yandex, TinEye y Bing buscan dónde aparece una imagen; pimeyes, facecheck y lenso cotejan una cara contra un corpus
+(reconocimiento facial). Los tres están en PROVIDERS solo como hueco: sin key (PIMEYES_KEY, FACECHECK_KEY, LENSO_KEY)
+quedan skipped "sin key"; con key, skipped "reconocimiento facial: sin cliente implementado".

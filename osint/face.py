@@ -462,6 +462,14 @@ def google_lens(crop_bytes: bytes, full_bytes: bytes) -> list[Match]:
     raise Skipped("serpapi google_lens necesita una URL pública de la imagen, no admite subida")
 
 
+def _sin_cliente(env: str) -> Callable[[bytes, bytes], list[Match]]:
+    """Hueco para un buscador de reconocimiento facial: sin key → "sin key"; con key, sin cliente."""
+    def search(crop_bytes: bytes, full_bytes: bytes) -> list[Match]:
+        require_key(env)
+        raise Skipped("reconocimiento facial: sin cliente implementado")
+    return search
+
+
 class _FnProvider:
     def __init__(self, name: str, fn: Callable[[bytes, bytes], list[Match]]) -> None:
         self.name, self.search = name, fn
@@ -471,6 +479,8 @@ PROVIDERS["yandex"] = _FnProvider("yandex", yandex)
 PROVIDERS["tineye"] = _FnProvider("tineye", tineye)
 PROVIDERS["bing"] = _FnProvider("bing", bing)
 PROVIDERS["google_lens"] = _FnProvider("google_lens", google_lens)
+for _n, _env in (("pimeyes", "PIMEYES_KEY"), ("facecheck", "FACECHECK_KEY"), ("lenso", "LENSO_KEY")):
+    PROVIDERS[_n] = _FnProvider(_n, _sin_cliente(_env))
 
 
 # ── cobertura y job ────────────────────────────────────────────────────

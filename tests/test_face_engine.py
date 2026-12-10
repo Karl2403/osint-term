@@ -209,7 +209,7 @@ def test_tineye_registrado():
 
 
 # ── etapa 3: proveedores con key ───────────────────────────────────────
-KEYS = ("BING_KEY", "SERPAPI_KEY")
+KEYS = ("BING_KEY", "SERPAPI_KEY", "PIMEYES_KEY", "FACECHECK_KEY", "LENSO_KEY")
 
 
 @pytest.fixture
@@ -223,7 +223,7 @@ def sin_keys(monkeypatch, tmp_path):
     monkeypatch.setattr(face, "fetch", no_red)
 
 
-@pytest.mark.parametrize("name", ["bing", "google_lens"])
+@pytest.mark.parametrize("name", ["bing", "google_lens", "pimeyes", "facecheck", "lenso"])
 def test_sin_key_queda_skipped_y_el_job_sigue(sin_keys, name):
     res = face.search(b"x", b"x", [name])
     assert res["cobertura"][name] == {"estado": "skipped", "motivo": "sin key"}
@@ -273,3 +273,13 @@ def test_providers_all_sin_keys_partial_tabla_y_exit_0(sin_keys, monkeypatch, tm
     assert all(c["estado"] == "skipped" for c in rep["cobertura"].values())
     err = capsys.readouterr().err
     assert "proveedor" in err and "job: partial" in err
+
+
+@pytest.mark.parametrize("name,env", [("pimeyes", "PIMEYES_KEY"), ("facecheck", "FACECHECK_KEY"),
+                                      ("lenso", "LENSO_KEY")])
+def test_hueco_facial_con_key_sigue_skipped_sin_red(sin_keys, monkeypatch, name, env):
+    monkeypatch.setenv(env, "k")
+    res = face.search(b"x", b"x", [name])
+    assert res["cobertura"][name] == {"estado": "skipped",
+                                      "motivo": "reconocimiento facial: sin cliente implementado"}
+    assert res["estado"] == "partial"

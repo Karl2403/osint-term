@@ -67,6 +67,15 @@ Cada análisis crea `out/<objetivo>-<fecha>/` con `report.html` (filtrable), `re
 `report.json`, `report.csv`, `results.jsonl` y, opcionalmente, el grafo
 (`dot`, `graphml`, `json`, `mermaid`, `neo4j`).
 
+Para regenerar el informe HTML autocontenido de un job (`id` = nombre del directorio en `out/`):
+
+    python -m osint.report build --job <id>     # forma canónica
+    python -m osint.report build --job DEMO     # fixture completo, sin APIs
+
+Tras `pip install -e .` queda también el atajo `report:build`, equivalente a lo anterior:
+
+    report:build --job <id>
+
 ## Claves de API
 
 Todo funciona sin claves. Rellena `keys.yaml` (o variables de entorno como

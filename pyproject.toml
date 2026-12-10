@@ -21,6 +21,7 @@ face = ["opencv-python-headless>=4.8,<5", "numpy>=1.26"]
 
 [project.scripts]
 osint = "osint.cli:main"
+"report:build" = "osint.report.__main__:main"
 
 [tool.setuptools.packages.find]
 include = ["osint*"]

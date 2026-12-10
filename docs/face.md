@@ -8,7 +8,7 @@
   `sujeto` (la de mayor calidad) y `recorte` (margen 25 %, 512×512, JPEG 95).
   Fixture `fixtures/dos_personas.jpg`: compuesta a partir de la foto "astronaut" de
   scikit-image (NASA, dominio público).
-- [x] **Etapa 2 — motor de resultados (sin proveedores faciales).**
+- [ ] **Etapa 2 — NO HECHA. Solo el motor de resultados; ningún proveedor devuelve matches.**
   - `Match` (TypedDict), `Provider` (Protocol), registro `PROVIDERS` y flag `--providers`.
   - `fetch(url)`: reintenta solo 429/5xx (respeta `Retry-After`), un único user-agent,
     403/CAPTCHA sin reintento; cuerpo crudo en `datos/raw/<sha1>.html`. `check_fetch`

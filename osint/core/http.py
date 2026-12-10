@@ -24,6 +24,13 @@ MAX_BODY = 4 * 1024 * 1024
 TOR = "socks5://127.0.0.1:9050"
 
 
+def _wait(attempt: int, backoff: tuple[float, ...] | None, base: float = 1.0) -> float:
+    """Espera antes del reintento ``attempt`` (0 = primero): fija o exponencial con jitter."""
+    if backoff:
+        return backoff[min(attempt, len(backoff) - 1)]
+    return base * 2 ** attempt + random.uniform(0, base)
+
+
 class FetchError(Exception):
     """Fallo de red legible para el usuario."""
 
@@ -83,9 +90,12 @@ class Http:
                       json_body: Any = None, headers: dict[str, str] | None = None,
                       retries: int = 2, use_cache: bool = True, quiet: bool = False,
                       timeout: float | None = None, auth: tuple[str, str] | None = None,
+                      backoff: tuple[float, ...] | None = None,
                       **_: Any) -> tuple[int, dict[str, str], str]:
         """Devuelve (status, cabeceras, texto).
 
+        Reintenta solo errores transitorios (429, 502-504, fallos de red), con espera
+        exponencial + jitter, o con las esperas fijas de ``backoff`` si se indican.
         Con quiet=True un fallo de red devuelve (0, {}, "") en lugar de lanzar FetchError.
         """
         cache_body = json.dumps(json_body, sort_keys=True) if json_body is not None else body
@@ -125,13 +135,13 @@ class Http:
                 r = await self.client.request(method, url, **kw)
                 if r.status_code == 429 and attempt < retries:
                     try:
-                        wait = float(r.headers.get("Retry-After", 2 ** attempt * 3))
+                        wait = float(r.headers.get("Retry-After", ""))
                     except ValueError:
-                        wait = 2 ** attempt * 3
+                        wait = _wait(attempt, backoff, base=3.0)
                     await asyncio.sleep(min(wait, 20))
                     continue
                 if r.status_code in (502, 503, 504) and attempt < retries:
-                    await asyncio.sleep(2 ** attempt)
+                    await asyncio.sleep(_wait(attempt, backoff))
                     continue
                 text = r.text[:MAX_BODY] if r.content else ""
                 out = (r.status_code, dict(r.headers), text)
@@ -142,7 +152,8 @@ class Http:
                 last = exc
                 if isinstance(exc, (httpx.ConnectError, httpx.UnsupportedProtocol)) and attempt >= 1:
                     break
-                await asyncio.sleep(1.0 * (attempt + 1))
+                if attempt < retries:
+                    await asyncio.sleep(_wait(attempt, backoff))
         if quiet:
             return 0, {}, ""
         raise FetchError(f"{host}: {type(last).__name__} {last}".strip())

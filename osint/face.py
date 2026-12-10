@@ -350,12 +350,52 @@ def yandex(crop_bytes: bytes, full_bytes: bytes) -> list[Match]:
     return parse_yandex(text)
 
 
+# ── proveedor: tineye ──────────────────────────────────────────────────
+TINEYE_URL = "https://tineye.com/api/v1/result_json/?sort=score&order=desc"
+TINEYE_FIXTURE = Path("fixtures/raw_tineye.json")
+
+
+def parse_tineye(raw_text: str) -> list[Match]:
+    """Extrae matches de la respuesta JSON de TinEye. Función pura, sin red.
+
+    matches[] = {image_url (miniatura), score, domain, backlinks[] = {url (imagen), backlink (página),
+    image_name}}. Un Match por backlink.
+    """
+    try:
+        data = json.loads(raw_text)
+    except ValueError:
+        return []
+    out: list[Match] = []
+    for mt in (data.get("matches") or []) if isinstance(data, dict) else []:
+        for bl in mt.get("backlinks") or []:
+            page = bl.get("backlink") or ""
+            if not page:
+                continue
+            out.append(Match(provider="tineye", match_url=bl.get("url") or "", source_page=page,
+                             thumbnail_url=mt.get("image_url") or "", score=mt.get("score"),
+                             title=bl.get("image_name") or mt.get("domain") or ""))
+    return out
+
+
+def tineye(crop_bytes: bytes, full_bytes: bytes) -> list[Match]:
+    """POST multipart del recorte a la API de la web de TinEye; un paso, la respuesta ya es JSON."""
+    status, text = fetch(TINEYE_URL, files={"image": ("blob.jpg", crop_bytes, "image/jpeg")})
+    try:
+        TINEYE_FIXTURE.parent.mkdir(parents=True, exist_ok=True)
+        TINEYE_FIXTURE.write_text(text, encoding="utf-8")
+    except OSError:
+        pass
+    check_fetch(status, text)
+    return parse_tineye(text)
+
+
 class _FnProvider:
     def __init__(self, name: str, fn: Callable[[bytes, bytes], list[Match]]) -> None:
         self.name, self.search = name, fn
 
 
 PROVIDERS["yandex"] = _FnProvider("yandex", yandex)
+PROVIDERS["tineye"] = _FnProvider("tineye", tineye)
 
 
 # ── cobertura y job ────────────────────────────────────────────────────

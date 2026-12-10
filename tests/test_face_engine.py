@@ -169,3 +169,40 @@ def test_parse_yandex_sin_resultados_devuelve_vacio():
 
 def test_yandex_registrado():
     assert "yandex" in face.PROVIDERS and face.PROVIDERS["yandex"].name == "yandex"
+
+
+RAW_TINEYE = FIX.parent / "raw_tineye.json"
+
+
+@pytest.mark.skipif(not RAW_TINEYE.exists(), reason="sin fixtures/raw_tineye.json")
+def test_parse_tineye_contra_fixture_real():
+    got = face.parse_tineye(RAW_TINEYE.read_text(encoding="utf-8"))
+    assert got
+    for x in got:
+        assert x["provider"] == "tineye"
+        assert x["source_page"].startswith("http") and x["match_url"].startswith("http")
+        assert x["thumbnail_url"].startswith("https://")
+        assert isinstance(x["score"], float)
+
+
+def test_parse_tineye_respuesta_invalida_devuelve_vacio():
+    assert face.parse_tineye("") == []
+    assert face.parse_tineye("<html>captcha</html>") == []
+    assert face.parse_tineye('{"matches": []}') == []
+
+
+@pytest.mark.skipif(not (RAW_YANDEX.exists() and RAW_TINEYE.exists()), reason="faltan fixtures crudas")
+def test_consenso_con_fixtures_reales_de_dos_proveedores():
+    ms = face.parse_yandex(RAW_YANDEX.read_text(encoding="utf-8")) + \
+        face.parse_tineye(RAW_TINEYE.read_text(encoding="utf-8"))
+    cl = face.consensus(ms)
+    altas = [c for c in cl if c["banda"] == "alta"]
+    assert altas and all(c["proveedores"] == ["tineye", "yandex"] for c in altas)
+    bandas = [c["banda"] for c in cl]
+    assert bandas == sorted(bandas, key=lambda b: b != "alta")
+    # repetir los mismos matches no crea páginas nuevas: dedupe por URL canónica
+    assert sum(len(c["paginas"]) for c in face.consensus(ms + ms)) == sum(len(c["paginas"]) for c in cl)
+
+
+def test_tineye_registrado():
+    assert face.PROVIDERS["tineye"].name == "tineye"

@@ -137,7 +137,8 @@ def test_proveedores_ok_dan_clusters(monkeypatch):
     assert res["cobertura"]["a"] == {"estado": "used", "coincidencias": 1}
 
 
-def test_cli_escribe_informe_con_cobertura(tmp_path, capsys):
+def test_cli_escribe_informe_con_cobertura(tmp_path, capsys, monkeypatch):
+    monkeypatch.setattr(face, "PROVIDERS", {})  # sin red: ningún proveedor real
     assert face.main([str(FIX), "--out", str(tmp_path), "--providers", "yandex,search4faces"]) == 0
     rep = json.loads((tmp_path / "informe.json").read_text())
     assert rep["estado"] == "partial"

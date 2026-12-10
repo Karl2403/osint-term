@@ -14,8 +14,10 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8.0", "ruff", "coverage", "pip-audit"]
+dev = ["pytest>=8.0", "ruff", "mypy", "coverage", "pip-audit"]
 email = ["holehe>=1.61"]
+# OpenCV 5 saca los Haar cascades del paquete principal
+face = ["opencv-python-headless>=4.8,<5", "numpy>=1.26"]
 
 [project.scripts]
 osint = "osint.cli:main"

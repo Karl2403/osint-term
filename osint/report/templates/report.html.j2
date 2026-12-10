@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Informe OSINT — {{ target }}</title>
+<style>
+ :root{--bg:#0e1116;--panel:#151a21;--line:#2a313b;--fg:#d7dde5;--dim:#8b95a1;
+       --critical:#e5484d;--high:#f76b15;--medium:#ffb224;--low:#30a46c;--info:#3b82f6}
+ *{box-sizing:border-box}
+ body{background:var(--bg);color:var(--fg);font:14px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;margin:0;padding:24px;max-width:1200px;margin:auto}
+ h1{font-size:20px;margin:0 0 4px;word-break:break-all} h2{font-size:15px;margin:28px 0 8px;color:var(--dim);text-transform:uppercase;letter-spacing:.08em}
+ .meta{color:var(--dim);margin-bottom:18px}
+ .cards{display:flex;flex-wrap:wrap;gap:10px;margin:14px 0}
+ .card{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:10px 16px;min-width:110px;cursor:pointer;user-select:none}
+ .card b{display:block;font-size:22px} .card.off{opacity:.35}
+ .card.critical b{color:var(--critical)}.card.high b{color:var(--high)}.card.medium b{color:var(--medium)}.card.low b{color:var(--low)}.card.info b{color:var(--info)}
+ input{background:var(--panel);border:1px solid var(--line);color:var(--fg);padding:8px 10px;border-radius:6px;width:100%;font:inherit;margin:6px 0 12px}
+ .row{border-left:3px solid var(--line);padding:8px 14px;margin:8px 0;background:var(--panel);border-radius:0 6px 6px 0}
+ .row.critical{border-color:var(--critical)}.row.high{border-color:var(--high)}.row.medium{border-color:var(--medium)}.row.low{border-color:var(--low)}.row.info{border-color:var(--info)}
+ .tag{font-size:11px;color:var(--dim);text-transform:uppercase;letter-spacing:.06em}
+ .why{color:var(--dim);font-style:italic}
+ code{color:#a5d6ff;word-break:break-all} a{color:var(--info);word-break:break-all}
+ details summary{cursor:pointer;color:var(--dim);font-size:12px}
+ pre{white-space:pre-wrap;word-break:break-all;background:#0b0e13;padding:8px;border-radius:4px;font-size:12px;max-height:340px;overflow:auto}
+ table{border-collapse:collapse;width:100%} td{padding:4px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+ .err{color:var(--dim);font-size:12px}
+ .ficha{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:16px;margin:12px 0}
+ .ficha h3{margin:0 0 10px;font-size:16px}
+ .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px}
+ .sec{border:1px solid var(--line);border-radius:6px;padding:10px}
+ .sec h4{margin:0 0 6px;font-size:12px;color:var(--dim);text-transform:uppercase;letter-spacing:.06em}
+ .sec td:first-child{color:var(--dim);width:42%} .sec.hot{border-color:var(--high)}
+ iframe.map{width:100%;height:320px;border:1px solid var(--line);border-radius:6px;margin-top:8px}
+ .chips span{display:inline-block;background:#0b0e13;border:1px solid var(--line);border-radius:12px;padding:2px 10px;margin:2px;font-size:12px}
+ .warn{color:var(--medium);font-size:12px}
+</style></head><body>
+<h1>Informe OSINT — {{ target }}</h1>
+<div class="meta">{{ generated }} · perfil {{ meta.profile or '-' }} · profundidad {{ meta.depth or '-' }} ·
+ modo {{ 'pasivo' if meta.safe is not defined or meta.safe else 'activo' }} · {{ summary.total }} resultados ·
+ {{ summary.duration_s }} s</div>
+
+<div class="cards" id="cards">
+ {% for s, label in [('critical','críticos'),('high','altos'),('medium','medios'),('low','bajos'),('info','info')] %}
+ <div class="card {{ s }}" data-sev="{{ s }}"><b>{{ summary.severities[s] }}</b>{{ label }}</div>
+ {% endfor %}
+</div>
+<input id="q" placeholder="Filtrar por texto, módulo o entidad…">
+
+{% for f in fichas %}{% set d = f.data %}
+<h2>Ficha de la imagen</h2>
+<div class="ficha">
+ <h3>{{ d.ficha.archivo.Nombre }} <span class="tag">· {{ d.total_campos }} campos de metadatos</span></h3>
+ {% set ids = d.identidades %}
+ {% if ids.nombres or ids.correos or ids.telefonos or ids.webs %}
+ <div class="sec hot" style="margin-bottom:12px"><h4>Identidad asociada (según metadatos)</h4><table>
+  {% if ids.nombres %}<tr><td>Nombre(s)</td><td>{{ ids.nombres|join(' · ') }}</td></tr>{% endif %}
+  {% if ids.correos %}<tr><td>Correo(s)</td><td>{{ ids.correos|join(' · ') }}</td></tr>{% endif %}
+  {% if ids.telefonos %}<tr><td>Teléfono(s)</td><td>{{ ids.telefonos|join(' · ') }}</td></tr>{% endif %}
+  {% if ids.webs %}<tr><td>Web(s)</td><td>{% for u in ids.webs %}<a href="{{ u }}" target="_blank" rel="noopener noreferrer">{{ u }}</a> {% endfor %}</td></tr>{% endif %}
+ </table></div>
+ {% else %}<div class="warn">Los metadatos no contienen nombre, correo ni teléfono del autor.</div>{% endif %}
+ {% if d.mapa %}
+ <div class="sec hot" style="margin-bottom:12px"><h4>Dónde se tomó la foto</h4><table>
+  <tr><td>Coordenadas</td><td><code>{{ d.mapa.lat }}, {{ d.mapa.lon }}</code></td></tr>
+  {% for k, v in (d.mapa.direccion or {}).items() %}<tr><td>{{ k }}</td><td>{{ v }}</td></tr>{% endfor %}
+  <tr><td>Mapas</td><td><a href="{{ d.mapa.google }}" target="_blank" rel="noopener noreferrer">Google Maps</a> ·
+   <a href="{{ d.mapa.osm }}" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> ·
+   <a href="{{ d.mapa.streetview }}" target="_blank" rel="noopener noreferrer">Street View</a></td></tr>
+ </table>
+ <div class="warn">Es el lugar de la captura, no necesariamente el domicilio de nadie.</div>
+ <iframe class="map" src="{{ d.mapa.embed }}" loading="lazy"></iframe></div>
+ {% else %}<div class="warn">La imagen no contiene coordenadas GPS.</div>{% endif %}
+ <div class="grid">
+ {% for sec in ['archivo','autor','dispositivo','fechas','ubicacion','software','descripcion'] %}
+  {% if d.ficha[sec] %}<div class="sec{% if sec in ['autor'] %} hot{% endif %}">
+   <h4>{{ d.titulos[sec] or 'Archivo' }}</h4><table>
+   {% for k, v in d.ficha[sec].items() %}<tr><td>{{ k }}</td><td>{{ v }}</td></tr>{% endfor %}
+  </table></div>{% endif %}
+ {% endfor %}
+ </div>
+</div>
+{% endfor %}
+
+{% if entities %}
+<h2>Entidades descubiertas</h2>
+<div class="grid">
+{% for label, items in entities.items() %}
+ <div class="sec"><h4>{{ label }} ({{ items|length }})</h4><div class="chips">
+ {% for e in items[:200] %}<span title="{{ e.module }} · {{ e.title }}">{{ e.value }}</span>{% endfor %}
+ </div></div>
+{% endfor %}
+</div>
+{% endif %}
+
+<h2>Resultados</h2>
+<div id="rows">
+{% for r in rows %}
+<div class="row {{ r.severity }}" data-sev="{{ r.severity }}">
+  <div class="tag">{{ r.severity }} · {{ r.kind }} · {{ r.module }} · conf {{ r.confidence }}</div>
+  <strong>{{ r.title }}</strong><br><code>{{ r.entity.type }}: {{ r.entity.value }}</code>
+  {% if r.severity != 'info' %}<div class="why">{{ r.explanation }}</div>{% endif %}
+  {% if r.source and not r.source.startswith('http') %}<div class="err">{{ r.source[:160] }}</div>{% endif %}
+  {% if r.source and r.source.startswith('http') %}<div><a href="{{ r.source }}" target="_blank" rel="noopener noreferrer">{{ r.source[:160] }}</a></div>{% endif %}
+  {% if r.data %}<details><summary>datos</summary><pre>{{ r.data | pretty }}</pre></details>{% endif %}
+</div>
+{% endfor %}
+</div>
+
+{% if summary.modules %}
+<h2>Resultados por módulo</h2>
+<table>{% for m, n in summary.modules|dictsort %}<tr><td>{{ m }}</td><td>{{ n }}</td></tr>{% endfor %}</table>
+{% endif %}
+
+{% if errors %}
+<h2>Módulos con incidencias ({{ errors|length }})</h2>
+{% for r in errors %}<div class="err">· <b>{{ r.module }}</b> sobre <code>{{ r.entity.value }}</code>: {{ r.title }}</div>{% endfor %}
+{% endif %}
+
+<script>
+(function(){
+  var off = {}, q = document.getElementById('q');
+  function apply(){
+    var t = q.value.toLowerCase();
+    document.querySelectorAll('#rows .row').forEach(function(el){
+      var ok = !off[el.dataset.sev] && (!t || el.textContent.toLowerCase().indexOf(t) >= 0);
+      el.style.display = ok ? '' : 'none';
+    });
+  }
+  document.querySelectorAll('.card').forEach(function(c){
+    c.addEventListener('click', function(){ off[c.dataset.sev] = !off[c.dataset.sev]; c.classList.toggle('off'); apply(); });
+  });
+  q.addEventListener('input', apply);
+})();
+</script>
+</body></html>

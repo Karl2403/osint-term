@@ -1,0 +1,10 @@
+{
+  "DNS": "Sistema que traduce un dominio a servidores. Sus registros dicen quién aloja la web y el correo.",
+  "SPF/DMARC/DKIM": "Tres mecanismos que impiden que alguien envíe correo suplantando el dominio.",
+  "ASN": "Número que identifica al proveedor dueño de un bloque de direcciones IP.",
+  "AXFR": "Transferencia de zona: el servidor DNS entrega su lista completa de nombres.",
+  "CNAME": "Alias de un nombre hacia otro. Si el destino desaparece, el alias queda huérfano.",
+  "EXIF": "Metadatos incrustados en fotos: dispositivo, fecha, software y a veces GPS.",
+  "Brecha": "Filtración pública de una base de datos con correos y contraseñas.",
+  "OSINT": "Inteligencia obtenida de fuentes públicas, sin acceso privilegiado."
+}

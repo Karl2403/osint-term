@@ -1,0 +1,7 @@
+{
+  "documentos": ["site:{d} filetype:pdf", "site:{d} (filetype:xlsx OR filetype:docx OR filetype:pptx)", "site:{d} (ext:sql OR ext:bak OR ext:env OR ext:log)"],
+  "paneles": ["site:{d} inurl:admin", "site:{d} intitle:\"index of\"", "site:{d} (inurl:login OR inurl:signin OR inurl:wp-login)", "site:{d} inurl:phpmyadmin"],
+  "exposicion": ["site:{d} \"BEGIN RSA PRIVATE KEY\"", "site:{d} inurl:.git", "site:{d} (\"Warning: mysql\" OR \"SQL syntax\")"],
+  "subdominios": ["site:*.{d} -www", "site:{d} (inurl:dev OR inurl:test OR inurl:staging)"],
+  "credenciales": ["site:{d} intext:password", "site:{d} \"api_key\" OR \"apikey\"", "site:{d} inurl:wp-config"]
+}

@@ -1,0 +1,4 @@
+[
+  {"name": "Duolingo", "url": "https://www.duolingo.com/2017-06-30/users?email={e}", "method": "GET",
+   "present": "\"username\"", "username_key": "username", "confidence": 90}
+]

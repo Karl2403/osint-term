@@ -1,0 +1,73 @@
+from __future__ import annotations
+
+import re
+from html import unescape
+from urllib.parse import parse_qs, quote, quote_plus, urlsplit
+
+from ...core.models import E, Entity, Result, Sev, result
+from ...core.registry import module
+
+M = "person.search"
+LINK = re.compile(r"<a[^>]+href=[\"']([^\"']+)[\"'][^>]*class=['\"]result-link['\"][^>]*>(.*?)</a>", re.S)
+SNIPPET = re.compile(r"<td class=['\"]result-snippet['\"]>(.*?)</td>", re.S)
+HTML_LINK = re.compile(r'<a[^>]+class="result__a"[^>]+href="([^"]+)"[^>]*>(.*?)</a>', re.S)
+HTML_SNIPPET = re.compile(r'<a[^>]+class="result__snippet"[^>]*>(.*?)</a>', re.S)
+
+
+def _clean(url: str) -> str:
+    url = unescape(url)
+    if "duckduckgo.com/l/" in url:
+        q = parse_qs(urlsplit(url if url.startswith("http") else "https:" + url).query)
+        url = q.get("uddg", [url])[0]
+    return url
+
+
+@module("search", "person", (E.PERSON, E.USERNAME, E.EMAIL, E.COMPANY, E.PHONE),
+        "Búsqueda web (DuckDuckGo) + enlaces a buscadores", max_depth=1)
+async def run(ent: Entity, http, cfg) -> list[Result]:
+    term = f'"{ent.value}"'
+    out: list[Result] = []
+    hits, snippets = [], []
+    attempts = [
+        ("GET", f"https://lite.duckduckgo.com/lite/?q={quote(term)}", None, LINK, SNIPPET),
+        ("POST", "https://html.duckduckgo.com/html/", f"q={quote_plus(term)}", HTML_LINK, HTML_SNIPPET),
+    ]
+    for method, url, body_data, link_rx, snip_rx in attempts:
+        status, _, body = await http.request(
+            method, url, body=body_data, quiet=True, retries=0,
+            headers={"User-Agent": "Mozilla/5.0",
+                     **({"Content-Type": "application/x-www-form-urlencoded"} if body_data else {})})
+        if status == 200 and "anomaly" not in (body or "")[:20000].lower():
+            hits, snippets = link_rx.findall(body), snip_rx.findall(body)
+            if hits:
+                break
+    for i, (url, title) in enumerate(hits[:15]):
+        url = _clean(url)
+        if not url.startswith("http") or "duckduckgo.com" in url:
+            continue
+        clean = re.sub(r"<[^>]+>", "", unescape(title)).strip()
+        snip = re.sub(r"<[^>]+>", "", unescape(snippets[i])).strip() if i < len(snippets) else ""
+        out.append(result(M, "person", ent, f"Web: {clean[:90] or url}", kind="finding",
+                          severity=Sev.INFO, source=url, data={"extracto": snip[:300]},
+                          confidence=50,
+                          note="Resultado de buscador: comprueba que se refiere a tu objetivo."))
+    if not hits:
+        out.append(result(M, "person", ent,
+                          "El buscador limitó la consulta automática: usa los enlaces de búsqueda",
+                          note="Los buscadores bloquean ráfagas de consultas automáticas; "
+                               "los enlaces siguientes abren la búsqueda en tu navegador."))
+    engines = {
+        "Google": f"https://www.google.com/search?q={quote_plus(term)}",
+        "Bing": f"https://www.bing.com/search?q={quote_plus(term)}",
+        "Yandex": f"https://yandex.com/search/?text={quote_plus(term)}",
+    }
+    if ent.type in (E.PERSON, E.USERNAME):
+        engines["LinkedIn (Google)"] = f"https://www.google.com/search?q={quote_plus(term + ' site:linkedin.com/in')}"
+        engines["Redes (Google)"] = ("https://www.google.com/search?q=" + quote_plus(
+            term + " site:instagram.com OR site:facebook.com OR site:x.com OR site:tiktok.com"))
+    if ent.type is E.PERSON:
+        engines["BOE/BORME"] = f"https://www.google.com/search?q={quote_plus(term + ' site:boe.es')}"
+        engines["Documentos"] = f"https://www.google.com/search?q={quote_plus(term + ' filetype:pdf')}"
+    for name, url in engines.items():
+        out.append(result(M, "person", ent, f"Buscar en {name}", source=url, confidence=50))
+    return out

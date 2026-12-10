@@ -1,0 +1,14 @@
+# Copia este fichero como config.yaml y ajústalo.
+# Precedencia: valores por defecto < config.yaml < perfil (-p) < opciones de la CLI.
+# Por eso depth/safe/concurrency/rate los fija normalmente el perfil elegido.
+timeout: 15            # timeout HTTP en segundos
+cache: true            # caché de respuestas en .osint-cache/
+cache_ttl: 86400       # segundos que dura la caché
+out_dir: out           # carpeta de informes
+module_timeout: 150    # tiempo máximo por módulo
+port_timeout: 2.5      # timeout por puerto en ip.ports
+phone_region: ES       # región para teléfonos escritos sin prefijo internacional
+# max_entities: 150    # tope de entidades a investigar (lo fija el perfil)
+# proxy: socks5://127.0.0.1:1080
+# tor: true            # requiere Tor escuchando en 127.0.0.1:9050
+# insecure: false      # no verificar certificados TLS

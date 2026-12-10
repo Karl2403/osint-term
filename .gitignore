@@ -16,5 +16,6 @@ evidencias/
 .mypy_cache/
 .coverage
 htmlcov/
-datos/
+datos/*
+!datos/personas_conocidas.json
 salida/

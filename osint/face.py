@@ -527,6 +527,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("imagen")
     ap.add_argument("--out", default="salida/")
     ap.add_argument("--providers", default="", help="lista separada por comas")
+    from . import face_pivot
+    face_pivot.add_args(ap)
     args = ap.parse_args(argv)
     try:
         res = run(args.imagen, args.out)
@@ -544,6 +546,7 @@ def main(argv: list[str] | None = None) -> int:
     else:
         res.update({"estado": "ok", "cobertura": {}, "clusters": []})
     res["busqueda_inversa_manual"] = manual_links(args.imagen)
+    res.update(face_pivot.stage(res, args))
     informe = Path(args.out) / "informe.json"
     informe.write_text(json.dumps(res, ensure_ascii=False, indent=2), encoding="utf-8")
     res["informe"] = str(informe)

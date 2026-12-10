@@ -1,0 +1,6 @@
+{
+  "712a6c1dd43d797049d96a6375e9d6d986ca9978": {
+    "tineye": "fixtures/raw_tineye.json",
+    "yandex": "fixtures/raw_yandex.html"
+  }
+}

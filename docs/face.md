@@ -23,4 +23,23 @@
   - **No incluye** proveedores de búsqueda facial (Yandex con recorte, search4faces):
     pedidos por `--providers`, quedan `skipped` / "proveedor no disponible".
 - [ ] Etapa 3 — proveedores con clave/navegador: no implementada.
-- [ ] Etapa 4 — pivotes de identidad y biblioteca de embeddings: no implementada.
+- [x] **Etapa 4 v1 — nombre candidato y pivotes (`osint/face_pivot.py`).**
+  `python -m osint.face <imagen> --depth 2 --budget 20 [--offline]`.
+  - `extract_name(raw)`: candidatos `(valor, fuente)` desde og:title, `<title>`,
+    og:description, h1-h3, títulos de resultados de proveedor (TinEye/Yandex) y slug de la
+    URL; ordenados por nº de páginas distintas que los apoyan.
+  - `build_person(raw, source_page)`: entidad `person` candidata con aristas `appears_in`
+    (página donde aparece la cara y el nombre) y `same_as` (slug de la URL = nombre, o
+    variante que contiene el nombre completo), cada una con su justificación.
+  - `is_known_person(name)`: **filtro de figura pública, único sitio donde vive.** Resuelve
+    contra `datos/personas_conocidas.json` (sembrado con la persona del fixture); con red,
+    consulta Wikidata (humano, P31=Q5, artículo en 20+ wikis) y amplía el fichero. Si no
+    pasa: cobertura `skipped` / "no es figura pública verificable" y no hay pivotes.
+  - `enqueue_pivots(entity, config)`: módulos de `registry.select` para el tipo de la
+    entidad (hoy `person.search`), con `depth` y `budget`. `run_pivots(job)`: las
+    peticiones leen primero `datos/raw/<sha1(url)>.html` y solo salen a red si falta el
+    crudo y no hay `--offline`; sin resultados o con error, cobertura y sigue.
+  - Sin `--providers`, los crudos de proveedor se localizan por sha1 del recorte en
+    `datos/raw/indice_caras.json` o `fixtures/raw_index.json`.
+- [ ] **Pendiente — memoria de caras (`memory.py`):** `save_embedding(face_id, vec)` y
+  `search(vec, k)` sobre SQLite con sqlite-vec, similitud coseno. No implementada.

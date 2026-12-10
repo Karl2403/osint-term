@@ -1,0 +1,777 @@
+{
+  "target": "lucia.demo@example.com",
+  "meta": {
+    "profile": "completo",
+    "depth": 2,
+    "safe": true,
+    "type": "email",
+    "skipped": [
+      "face.pimeyes",
+      "face.facecheck"
+    ],
+    "demo": true
+  },
+  "generated": "2026-12-10 18:30:00",
+  "summary": {
+    "duration_s": 214.6
+  },
+  "results": [
+    {
+      "module": "email.validate",
+      "category": "email",
+      "entity": {
+        "type": "email",
+        "value": "lucia.demo@example.com",
+        "depth": 0,
+        "parent": null,
+        "source": "seed",
+        "meta": {}
+      },
+      "title": "Correo con formato válido y MX publicado",
+      "kind": "data",
+      "data": {
+        "mx": [
+          "mx1.example.com",
+          "mx2.example.com"
+        ],
+        "disposable": false
+      },
+      "severity": "info",
+      "confidence": 90,
+      "source": null,
+      "note": "",
+      "id": "demo0001",
+      "ts": 1796900007.0,
+      "explanation": ""
+    },
+    {
+      "module": "email.breaches",
+      "category": "email",
+      "entity": {
+        "type": "email",
+        "value": "lucia.demo@example.com",
+        "depth": 0,
+        "parent": null,
+        "source": "seed",
+        "meta": {}
+      },
+      "title": "Aparece en 2 filtraciones públicas",
+      "kind": "data",
+      "data": {
+        "breaches": [
+          "DemoForum 2019",
+          "DemoShop 2021"
+        ],
+        "provider": "xposedornot"
+      },
+      "severity": "high",
+      "confidence": 85,
+      "source": "https://haveibeenpwned.com/",
+      "note": "",
+      "id": "demo0002",
+      "ts": 1796900014.0,
+      "explanation": "La dirección figura en volcados públicos; las contraseñas asociadas pueden estar comprometidas."
+    },
+    {
+      "module": "email.gravatar",
+      "category": "email",
+      "entity": {
+        "type": "email",
+        "value": "lucia.demo@example.com",
+        "depth": 0,
+        "parent": null,
+        "source": "seed",
+        "meta": {}
+      },
+      "title": "Perfil Gravatar con nombre público",
+      "kind": "data",
+      "data": {
+        "display_name": "Lucía Demo"
+      },
+      "severity": "info",
+      "confidence": 70,
+      "source": "https://gravatar.com/",
+      "note": "",
+      "id": "demo0003",
+      "ts": 1796900021.0,
+      "explanation": ""
+    },
+    {
+      "module": "email.holehe",
+      "category": "email",
+      "entity": {
+        "type": "email",
+        "value": "lucia.demo@example.com",
+        "depth": 0,
+        "parent": null,
+        "source": "seed",
+        "meta": {}
+      },
+      "title": "Cuenta registrada en 3 servicios",
+      "kind": "data",
+      "data": {
+        "services": [
+          "github",
+          "spotify",
+          "wordpress"
+        ],
+        "provider": "holehe"
+      },
+      "severity": "low",
+      "confidence": 55,
+      "source": null,
+      "note": "",
+      "id": "demo0004",
+      "ts": 1796900028.0,
+      "explanation": ""
+    },
+    {
+      "module": "person.search",
+      "category": "person",
+      "entity": {
+        "type": "person",
+        "value": "Lucía Demo Ejemplar",
+        "depth": 1,
+        "parent": "email:lucia.demo@example.com",
+        "source": "email.gravatar",
+        "meta": {}
+      },
+      "title": "Nombre probable a partir del correo",
+      "kind": "entity",
+      "data": {},
+      "severity": "info",
+      "confidence": 72,
+      "source": null,
+      "note": "",
+      "id": "demo0005",
+      "ts": 1796900035.0,
+      "explanation": ""
+    },
+    {
+      "module": "person.search",
+      "category": "person",
+      "entity": {
+        "type": "person",
+        "value": "L. Demo",
+        "depth": 1,
+        "parent": "email:lucia.demo@example.com",
+        "source": "person.search",
+        "meta": {}
+      },
+      "title": "Variante del nombre en perfil profesional",
+      "kind": "entity",
+      "data": {},
+      "severity": "info",
+      "confidence": 40,
+      "source": null,
+      "note": "",
+      "id": "demo0006",
+      "ts": 1796900042.0,
+      "explanation": ""
+    },
+    {
+      "module": "username.enumerate",
+      "category": "username",
+      "entity": {
+        "type": "username",
+        "value": "luciademo",
+        "depth": 1,
+        "parent": "email:lucia.demo@example.com",
+        "source": "email.gravatar",
+        "meta": {}
+      },
+      "title": "Alias derivado del correo",
+      "kind": "entity",
+      "data": {},
+      "severity": "info",
+      "confidence": 65,
+      "source": null,
+      "note": "",
+      "id": "demo0007",
+      "ts": 1796900049.0,
+      "explanation": ""
+    },
+    {
+      "module": "username.enumerate",
+      "category": "username",
+      "entity": {
+        "type": "social",
+        "value": "https://github.com/luciademo",
+        "depth": 2,
+        "parent": "username:luciademo",
+        "source": "username.enumerate",
+        "meta": {}
+      },
+      "title": "Perfil encontrado en GitHub",
+      "kind": "entity",
+      "data": {},
+      "severity": "info",
+      "confidence": 80,
+      "source": "https://github.com/luciademo",
+      "note": "",
+      "id": "demo0008",
+      "ts": 1796900056.0,
+      "explanation": ""
+    },
+    {
+      "module": "username.github",
+      "category": "username",
+      "entity": {
+        "type": "username",
+        "value": "luciademo",
+        "depth": 1,
+        "parent": "email:lucia.demo@example.com",
+        "source": "email.gravatar",
+        "meta": {}
+      },
+      "title": "Cuenta GitHub con 12 repositorios públicos",
+      "kind": "data",
+      "data": {
+        "repos": 12,
+        "created": "2016-04-02",
+        "provider": "github"
+      },
+      "severity": "info",
+      "confidence": 80,
+      "source": "https://github.com/luciademo",
+      "note": "",
+      "id": "demo0009",
+      "ts": 1796900063.0,
+      "explanation": ""
+    },
+    {
+      "module": "username.enumerate",
+      "category": "username",
+      "entity": {
+        "type": "social",
+        "value": "https://mastodon.example/@luciademo",
+        "depth": 2,
+        "parent": "username:luciademo",
+        "source": "username.enumerate",
+        "meta": {}
+      },
+      "title": "Perfil en Mastodon",
+      "kind": "entity",
+      "data": {},
+      "severity": "info",
+      "confidence": 50,
+      "source": null,
+      "note": "",
+      "id": "demo0010",
+      "ts": 1796900070.0,
+      "explanation": ""
+    },
+    {
+      "module": "phone.info",
+      "category": "phone",
+      "entity": {
+        "type": "phone",
+        "value": "+34600000000",
+        "depth": 1,
+        "parent": "email:lucia.demo@example.com",
+        "source": "email.gravatar",
+        "meta": {}
+      },
+      "title": "Teléfono móvil español (numeración de pruebas)",
+      "kind": "entity",
+      "data": {
+        "country": "ES",
+        "type": "mobile",
+        "carrier": "desconocido"
+      },
+      "severity": "info",
+      "confidence": 60,
+      "source": null,
+      "note": "",
+      "id": "demo0011",
+      "ts": 1796900077.0,
+      "explanation": ""
+    },
+    {
+      "module": "dns.records",
+      "category": "dns",
+      "entity": {
+        "type": "domain",
+        "value": "example.com",
+        "depth": 1,
+        "parent": "email:lucia.demo@example.com",
+        "source": "core.runner",
+        "meta": {}
+      },
+      "title": "Dominio del correo",
+      "kind": "entity",
+      "data": {},
+      "severity": "info",
+      "confidence": 95,
+      "source": null,
+      "note": "",
+      "id": "demo0012",
+      "ts": 1796900084.0,
+      "explanation": ""
+    },
+    {
+      "module": "dns.records",
+      "category": "dns",
+      "entity": {
+        "type": "domain",
+        "value": "example.com",
+        "depth": 1,
+        "parent": "email:lucia.demo@example.com",
+        "source": "core.runner",
+        "meta": {}
+      },
+      "title": "Registros DNS",
+      "kind": "data",
+      "data": {
+        "A": [
+          "93.184.216.34"
+        ],
+        "MX": [
+          "mx1.example.com"
+        ],
+        "TXT": [
+          "v=spf1 -all"
+        ]
+      },
+      "severity": "info",
+      "confidence": 95,
+      "source": null,
+      "note": "",
+      "id": "demo0013",
+      "ts": 1796900091.0,
+      "explanation": ""
+    },
+    {
+      "module": "dns.records",
+      "category": "dns",
+      "entity": {
+        "type": "domain",
+        "value": "example.com",
+        "depth": 1,
+        "parent": "email:lucia.demo@example.com",
+        "source": "core.runner",
+        "meta": {}
+      },
+      "title": "SPF publicado",
+      "kind": "data",
+      "data": {},
+      "severity": "info",
+      "confidence": 90,
+      "source": null,
+      "note": "",
+      "id": "demo0014",
+      "ts": 1796900098.0,
+      "explanation": ""
+    },
+    {
+      "module": "web.headers",
+      "category": "web",
+      "entity": {
+        "type": "domain",
+        "value": "example.com",
+        "depth": 1,
+        "parent": "email:lucia.demo@example.com",
+        "source": "core.runner",
+        "meta": {}
+      },
+      "title": "Faltan cabeceras de seguridad (CSP, HSTS)",
+      "kind": "data",
+      "data": {
+        "missing": [
+          "content-security-policy",
+          "strict-transport-security"
+        ]
+      },
+      "severity": "medium",
+      "confidence": 75,
+      "source": "https://example.com/",
+      "note": "",
+      "id": "demo0015",
+      "ts": 1796900105.0,
+      "explanation": ""
+    },
+    {
+      "module": "dns.records",
+      "category": "dns",
+      "entity": {
+        "type": "ip",
+        "value": "93.184.216.34",
+        "depth": 2,
+        "parent": "domain:example.com",
+        "source": "dns.records",
+        "meta": {}
+      },
+      "title": "IP del registro A",
+      "kind": "entity",
+      "data": {},
+      "severity": "info",
+      "confidence": 95,
+      "source": null,
+      "note": "",
+      "id": "demo0016",
+      "ts": 1796900112.0,
+      "explanation": ""
+    },
+    {
+      "module": "ip.geo",
+      "category": "ip",
+      "entity": {
+        "type": "ip",
+        "value": "93.184.216.34",
+        "depth": 2,
+        "parent": "domain:example.com",
+        "source": "dns.records",
+        "meta": {}
+      },
+      "title": "Geolocalización de la IP",
+      "kind": "data",
+      "data": {
+        "country": "US",
+        "city": "Norwell",
+        "asn": "AS15133",
+        "provider": "ip-api"
+      },
+      "severity": "info",
+      "confidence": 50,
+      "source": null,
+      "note": "",
+      "id": "demo0017",
+      "ts": 1796900119.0,
+      "explanation": ""
+    },
+    {
+      "module": "ip.shodan",
+      "category": "ip",
+      "entity": {
+        "type": "ip",
+        "value": "93.184.216.34",
+        "depth": 2,
+        "parent": "domain:example.com",
+        "source": "dns.records",
+        "meta": {}
+      },
+      "title": "Puerto 443 abierto",
+      "kind": "data",
+      "data": {
+        "ports": [
+          80,
+          443
+        ],
+        "provider": "shodan"
+      },
+      "severity": "low",
+      "confidence": 70,
+      "source": null,
+      "note": "",
+      "id": "demo0018",
+      "ts": 1796900126.0,
+      "explanation": ""
+    },
+    {
+      "module": "asn.ripe",
+      "category": "asn",
+      "entity": {
+        "type": "asn",
+        "value": "AS15133",
+        "depth": 3,
+        "parent": "ip:93.184.216.34",
+        "source": "ip.geo",
+        "meta": {}
+      },
+      "title": "ASN del bloque",
+      "kind": "entity",
+      "data": {},
+      "severity": "info",
+      "confidence": 80,
+      "source": null,
+      "note": "",
+      "id": "demo0019",
+      "ts": 1796900133.0,
+      "explanation": ""
+    },
+    {
+      "module": "company.registry",
+      "category": "company",
+      "entity": {
+        "type": "company",
+        "value": "Ejemplar Demo SL",
+        "depth": 1,
+        "parent": "email:lucia.demo@example.com",
+        "source": "company.registry",
+        "meta": {}
+      },
+      "title": "Administradora en sociedad mercantil (ficticia)",
+      "kind": "entity",
+      "data": {
+        "cif": "B00000000",
+        "cargo": "administradora",
+        "alta": "2020-03-11",
+        "provider": "registro-demo"
+      },
+      "severity": "info",
+      "confidence": 55,
+      "source": null,
+      "note": "",
+      "id": "demo0020",
+      "ts": 1796900140.0,
+      "explanation": ""
+    },
+    {
+      "module": "media.exif",
+      "category": "media",
+      "entity": {
+        "type": "image",
+        "value": "images/escena_demo.jpg",
+        "depth": 1,
+        "parent": "email:lucia.demo@example.com",
+        "source": "seed",
+        "meta": {}
+      },
+      "title": "Metadatos EXIF con posición GPS",
+      "kind": "data",
+      "data": {
+        "Make": "DemoCam",
+        "Model": "X-100",
+        "DateTimeOriginal": "2026:11:02 18:41:07",
+        "lat": 40.416775,
+        "lon": -3.70379,
+        "GPSImgDirection": 128.5,
+        "Software": "demo 1.0"
+      },
+      "severity": "medium",
+      "confidence": 90,
+      "source": null,
+      "note": "",
+      "id": "demo0021",
+      "ts": 1796900147.0,
+      "explanation": "La foto revela dónde y cuándo se hizo."
+    },
+    {
+      "module": "media.exif",
+      "category": "media",
+      "entity": {
+        "type": "image",
+        "value": "images/retrato_sintetico.png",
+        "depth": 1,
+        "parent": "email:lucia.demo@example.com",
+        "source": "seed",
+        "meta": {}
+      },
+      "title": "Sin metadatos EXIF",
+      "kind": "data",
+      "data": {
+        "format": "PNG",
+        "size": [
+          600,
+          800
+        ]
+      },
+      "severity": "info",
+      "confidence": 90,
+      "source": null,
+      "note": "",
+      "id": "demo0022",
+      "ts": 1796900154.0,
+      "explanation": ""
+    },
+    {
+      "module": "media.reverse",
+      "category": "media",
+      "entity": {
+        "type": "image",
+        "value": "images/escena_demo.jpg",
+        "depth": 1,
+        "parent": "email:lucia.demo@example.com",
+        "source": "seed",
+        "meta": {}
+      },
+      "title": "2 coincidencias visuales en TinEye",
+      "kind": "data",
+      "data": {
+        "provider": "tineye",
+        "matches": [
+          {
+            "url": "https://blog.example.org/viaje",
+            "score": 0.91
+          },
+          {
+            "url": "https://cdn.example.net/x.jpg",
+            "score": 0.77
+          }
+        ]
+      },
+      "severity": "info",
+      "confidence": 65,
+      "source": "https://tineye.com/",
+      "note": "",
+      "id": "demo0023",
+      "ts": 1796900161.0,
+      "explanation": ""
+    },
+    {
+      "module": "media.reverse",
+      "category": "media",
+      "entity": {
+        "type": "image",
+        "value": "images/escena_demo.jpg",
+        "depth": 1,
+        "parent": "email:lucia.demo@example.com",
+        "source": "seed",
+        "meta": {}
+      },
+      "title": "Coincidencia parcial en Yandex",
+      "kind": "data",
+      "data": {
+        "provider": "yandex",
+        "matches": [
+          {
+            "url": "https://photos.example.org/123",
+            "score": 0.6
+          }
+        ]
+      },
+      "severity": "info",
+      "confidence": 45,
+      "source": null,
+      "note": "",
+      "id": "demo0024",
+      "ts": 1796900168.0,
+      "explanation": ""
+    },
+    {
+      "module": "face.detect",
+      "category": "face",
+      "entity": {
+        "type": "image",
+        "value": "images/retrato_sintetico.png",
+        "depth": 1,
+        "parent": "email:lucia.demo@example.com",
+        "source": "seed",
+        "meta": {}
+      },
+      "title": "1 rostro detectado en el retrato",
+      "kind": "data",
+      "data": {
+        "faces": 1,
+        "box": [
+          180,
+          140,
+          240,
+          280
+        ],
+        "provider": "opencv"
+      },
+      "severity": "info",
+      "confidence": 80,
+      "source": null,
+      "note": "",
+      "id": "demo0025",
+      "ts": 1796900175.0,
+      "explanation": ""
+    },
+    {
+      "module": "face.search",
+      "category": "face",
+      "entity": {
+        "type": "image",
+        "value": "images/retrato_sintetico.png",
+        "depth": 1,
+        "parent": "email:lucia.demo@example.com",
+        "source": "seed",
+        "meta": {}
+      },
+      "title": "Candidato con consenso de 2 proveedores",
+      "kind": "data",
+      "data": {
+        "candidate": "Lucía Demo Ejemplar",
+        "providers": [
+          "tineye",
+          "yandex"
+        ],
+        "consensus": 2,
+        "provider": "consenso"
+      },
+      "severity": "medium",
+      "confidence": 62,
+      "source": null,
+      "note": "",
+      "id": "demo0026",
+      "ts": 1796900182.0,
+      "explanation": ""
+    },
+    {
+      "module": "leak.github",
+      "category": "leak",
+      "entity": {
+        "type": "email",
+        "value": "lucia.demo@example.com",
+        "depth": 0,
+        "parent": null,
+        "source": "seed",
+        "meta": {}
+      },
+      "title": "Correo citado en un repositorio público",
+      "kind": "data",
+      "data": {
+        "file": ".gitconfig",
+        "provider": "github"
+      },
+      "severity": "medium",
+      "confidence": 60,
+      "source": "https://github.com/luciademo/dotfiles",
+      "note": "",
+      "id": "demo0027",
+      "ts": 1796900189.0,
+      "explanation": ""
+    },
+    {
+      "module": "intel.virustotal",
+      "category": "intel",
+      "entity": {
+        "type": "domain",
+        "value": "example.com",
+        "depth": 1,
+        "parent": "email:lucia.demo@example.com",
+        "source": "core.runner",
+        "meta": {}
+      },
+      "title": "Dominio sin detecciones",
+      "kind": "data",
+      "data": {
+        "malicious": 0,
+        "provider": "virustotal"
+      },
+      "severity": "info",
+      "confidence": 80,
+      "source": null,
+      "note": "",
+      "id": "demo0028",
+      "ts": 1796900196.0,
+      "explanation": ""
+    },
+    {
+      "module": "ip.abuseipdb",
+      "category": "ip",
+      "entity": {
+        "type": "ip",
+        "value": "93.184.216.34",
+        "depth": 2,
+        "parent": "domain:example.com",
+        "source": "dns.records",
+        "meta": {}
+      },
+      "title": "Cuota agotada",
+      "kind": "error",
+      "data": {
+        "provider": "abuseipdb"
+      },
+      "severity": "info",
+      "confidence": 0,
+      "source": null,
+      "note": "",
+      "id": "demo0029",
+      "ts": 1796900203.0,
+      "explanation": ""
+    }
+  ]
+}

@@ -14,7 +14,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8.0"]
+dev = ["pytest>=8.0", "ruff", "coverage", "pip-audit"]
+email = ["holehe>=1.61"]
 
 [project.scripts]
 osint = "osint.cli:main"

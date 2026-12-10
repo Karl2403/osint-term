@@ -1,6 +1,11 @@
 from __future__ import annotations
 
 import asyncio
+import importlib
+import inspect
+from functools import lru_cache
+from pathlib import Path
+from typing import Any, Callable
 from urllib.parse import quote
 
 from ...core.models import E, Entity, Result, Sev, result
@@ -8,6 +13,62 @@ from ...core.registry import module
 from ...core.util import load_json, parse_json
 
 M = "email.holehe"
+PER_CHECK_TIMEOUT = 20.0
+PARALLEL = 20
+
+
+@lru_cache(maxsize=1)
+def holehe_checks() -> tuple[Callable[..., Any], ...]:
+    """Funciones de comprobación de holehe (async (email, client, out)).
+
+    Se cargan recorriendo el directorio del paquete: el cargador propio de holehe
+    (pkgutil.walk_packages) se confunde con el paquete ``osint`` instalado en el mismo entorno.
+    Devuelve una tupla vacía si holehe no está instalado.
+    """
+    try:
+        import holehe
+    except ImportError:
+        return ()
+    base = Path(holehe.__file__).parent / "modules"
+    fns = []
+    for f in sorted(base.rglob("*.py")):
+        if f.name == "__init__.py":
+            continue
+        name = "holehe.modules." + ".".join(f.relative_to(base).with_suffix("").parts)
+        try:
+            mod = importlib.import_module(name)
+        except Exception:  # noqa: BLE001 — un módulo roto de holehe no debe tumbar el resto
+            continue
+        fn = getattr(mod, f.stem, None)
+        if inspect.iscoroutinefunction(fn):
+            fns.append(fn)
+    return tuple(fns)
+
+
+async def run_holehe(email: str, client: Any, checks=None) -> dict[str, list]:
+    """Ejecuta las comprobaciones y clasifica: existe / no existe / limitado / error."""
+    checks = holehe_checks() if checks is None else checks
+    sem = asyncio.Semaphore(PARALLEL)
+    out: list[dict] = []
+    errors: list[str] = []
+
+    async def one(fn) -> None:
+        async with sem:
+            try:
+                await asyncio.wait_for(fn(email, client, out), timeout=PER_CHECK_TIMEOUT)
+            except Exception as exc:  # noqa: BLE001
+                errors.append(f"{getattr(fn, '__name__', '?')}: {type(exc).__name__}")
+
+    await asyncio.gather(*(one(fn) for fn in checks))
+    res: dict[str, list] = {"existe": [], "no_existe": [], "limitado": [], "error": errors}
+    for o in out:
+        if o.get("rateLimit"):
+            res["limitado"].append(o.get("name"))
+        elif o.get("exists"):
+            res["existe"].append(o)
+        else:
+            res["no_existe"].append(o.get("name"))
+    return res
 
 
 @module("holehe", "email", (E.EMAIL,), "Servicios donde el correo tiene cuenta (comprobaciones sin login)")
@@ -40,7 +101,28 @@ async def run(ent: Entity, http, cfg) -> list[Result]:
                         out.append(result(M, "email", ent, f"Usuario en {site['name']}: {u.value}",
                                           kind="entity", entity=u, confidence=85))
 
-    await asyncio.gather(*(probe(s) for s in load_json("registros.json", [])))
+    checks = holehe_checks()
+    if checks:
+        r = await run_holehe(ent.value, http.client, checks)
+        checked.extend(r["no_existe"])
+        for o in r["existe"]:
+            checked.append(o.get("name", "?"))
+            extra = {k: o[k] for k in ("emailrecovery", "phoneNumber", "others") if o.get(k)}
+            out.append(result(M, "email", ent, f"Registrado en {o.get('name')} ({o.get('domain')})",
+                              kind="finding", severity=Sev.LOW, data=extra, confidence=80,
+                              source=f"https://{o.get('domain')}" if o.get("domain") else None,
+                              note="holehe: el formulario de registro o recuperación del servicio "
+                                   "indica que el correo ya tiene cuenta."))
+        out.append(result(M, "email", ent,
+                          f"holehe: {len(r['existe'])} con cuenta de {len(checks)} servicios "
+                          f"({len(r['limitado'])} limitaron la consulta, {len(r['error'])} fallaron)",
+                          data={"limitados": sorted(map(str, r["limitado"])),
+                                "errores": r["error"][:50]}))
+    else:
+        out.append(result(M, "email", ent, "holehe no instalado: modo degradado",
+                          kind="skipped", note="Instala con: pip install holehe. Se usa solo el "
+                                               "catálogo propio data/registros.json."))
+        await asyncio.gather(*(probe(s) for s in load_json("registros.json", [])))
 
     if cfg["keys"].get("github"):
         status, data = await http.json_status(

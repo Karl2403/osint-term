@@ -16,3 +16,5 @@ evidencias/
 .mypy_cache/
 .coverage
 htmlcov/
+datos/
+salida/

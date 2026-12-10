@@ -1,0 +1,145 @@
+"""Etapa 2 de osint.face: motor de consenso, fetch y cobertura (sin red)."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import httpx
+import pytest
+
+pytest.importorskip("cv2")
+
+from osint import face
+
+FIX = Path(__file__).resolve().parent.parent / "fixtures" / "dos_personas.jpg"
+
+
+def m(provider, url, score=0.9, **kw):
+    return {"provider": provider, "match_url": url + "/img.jpg", "source_page": url,
+            "thumbnail_url": "", "score": score, "title": kw.pop("title", ""),
+            "retrieved_at": "2026-12-10T00:00:00+00:00", **kw}
+
+
+# ── consenso ───────────────────────────────────────────────────────────
+def test_dos_proveedores_suben_a_alta():
+    cl = face.consensus([m("a", "https://ej.com/p/1"), m("b", "https://www.ej.com/p/1/")])
+    assert len(cl) == 1 and cl[0]["banda"] == "alta"
+    assert cl[0]["proveedores"] == ["a", "b"]
+    assert len(cl[0]["paginas"]) == 1
+
+
+def test_un_solo_proveedor_queda_en_baja():
+    cl = face.consensus([m("a", "https://solo.org/x", score=0.99)])
+    assert cl[0]["banda"] == "baja"
+    assert cl[0]["paginas"][0]["banda_score"] == "alta"
+
+
+def test_url_duplicada_se_colapsa():
+    urls = ["https://ej.com/p?b=2&a=1", "https://EJ.com/p/?a=1&b=2&utm_source=x",
+            "https://ej.com/p?a=1&b=2#frag"]
+    cl = face.consensus([m("a", u) for u in urls])
+    assert len(cl) == 1 and len(cl[0]["paginas"]) == 1
+    assert cl[0]["banda"] == "baja"
+
+
+def test_agrupa_por_dominio_y_pagina():
+    cl = face.consensus([m("a", "https://ej.com/1"), m("a", "https://ej.com/2"),
+                         m("b", "https://otro.net/1")])
+    by = {c["dominio"]: c for c in cl}
+    assert len(by["ej.com"]["paginas"]) == 2 and len(by["otro.net"]["paginas"]) == 1
+
+
+def test_phash_colapsa_miniaturas_casi_iguales():
+    img = FIX.read_bytes()
+    ph = face.phash(img)
+    assert ph and face.phash(b"no imagen") is None
+    near = format(int(ph, 16) ^ 0b11, "016x")          # 2 bits de diferencia
+    cl = face.consensus([m("a", "https://ej.com/1", thumbnail_phash=ph),
+                         m("b", "https://ej.com/2", thumbnail_phash=near)])
+    assert len(cl[0]["paginas"]) == 1 and cl[0]["banda"] == "alta"
+
+
+def test_norm_score_y_bandas():
+    assert face.norm_score(0.85) == 85 and face.norm_score(None) == 50
+    assert face.norm_score(140) == 100 and face.norm_score(-3) == 0
+    assert [face.band(x) for x in (90, 60, 10)] == ["alta", "media", "baja"]
+
+
+# ── fetch ──────────────────────────────────────────────────────────────
+def _client(handler):
+    return httpx.Client(transport=httpx.MockTransport(handler))
+
+
+def test_fetch_reintenta_solo_429_y_5xx(tmp_path):
+    calls = []
+
+    def h(req):
+        calls.append(1)
+        return httpx.Response(503 if len(calls) < 3 else 200, text="ok")
+    st, body = face.fetch("https://x.test/", client=_client(h), raw_dir=tmp_path,
+                          sleep=lambda s: None)
+    assert (st, body, len(calls)) == (200, "ok", 3)
+    assert len(list(tmp_path.glob("*.html"))) == 1
+
+
+def test_fetch_no_reintenta_403(tmp_path):
+    calls = []
+
+    def h(req):
+        calls.append(1)
+        return httpx.Response(403, text="captcha")
+    st, body = face.fetch("https://x.test/", client=_client(h), raw_dir=tmp_path,
+                          sleep=lambda s: None)
+    assert st == 403 and len(calls) == 1
+    with pytest.raises(face.Skipped, match="captcha"):
+        face.check_fetch(st, body)
+
+
+def test_fetch_sin_red(tmp_path):
+    def h(req):
+        raise httpx.ConnectError("sin red")
+    st, body = face.fetch("https://x.test/", client=_client(h), raw_dir=tmp_path)
+    assert st == 0
+    with pytest.raises(face.Skipped, match="red"):
+        face.check_fetch(st, body)
+
+
+# ── cobertura y job ────────────────────────────────────────────────────
+class _Fake:
+    def __init__(self, name, out=None, exc=None):
+        self.name, self.out, self.exc = name, out or [], exc
+
+    def search(self, crop, full):
+        if self.exc:
+            raise self.exc
+        return [dict(x) for x in self.out]
+
+
+def test_proveedores_caidos_dejan_job_partial(monkeypatch):
+    monkeypatch.setattr(face, "PROVIDERS", {
+        "uno": _Fake("uno", exc=face.Skipped("red: ConnectError")),
+        "dos": _Fake("dos", exc=RuntimeError("boom")),
+    })
+    res = face.search(b"", b"", ["uno", "dos", "inexistente"])
+    assert res["estado"] == "partial" and res["clusters"] == []
+    assert {v["estado"] for v in res["cobertura"].values()} == {"skipped"}
+    assert res["cobertura"]["uno"]["motivo"].startswith("red")
+    assert "RuntimeError" in res["cobertura"]["dos"]["motivo"]
+
+
+def test_proveedores_ok_dan_clusters(monkeypatch):
+    monkeypatch.setattr(face, "PROVIDERS", {
+        "a": _Fake("a", [m("a", "https://ej.com/1")]),
+        "b": _Fake("b", [m("b", "https://ej.com/1")]),
+    })
+    res = face.search(b"", b"", ["a", "b"])
+    assert res["estado"] == "ok" and res["clusters"][0]["banda"] == "alta"
+    assert res["cobertura"]["a"] == {"estado": "used", "coincidencias": 1}
+
+
+def test_cli_escribe_informe_con_cobertura(tmp_path, capsys):
+    assert face.main([str(FIX), "--out", str(tmp_path), "--providers", "yandex,search4faces"]) == 0
+    rep = json.loads((tmp_path / "informe.json").read_text())
+    assert rep["estado"] == "partial"
+    assert set(rep["cobertura"]) == {"yandex", "search4faces"}
+    assert rep["busqueda_inversa_manual"]

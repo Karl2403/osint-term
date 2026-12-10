@@ -1,16 +1,27 @@
-"""Detección y recorte de caras (etapa 1): local, sin red.
+"""Caras: detección y recorte (etapa 1) y motor de resultados (etapa 2).
 
-Uso: python -m osint.face <imagen> --out salida/
+Uso: python -m osint.face <imagen> --out salida/ [--providers a,b]
+
+El motor (Match, Provider, fetch, consensus, cobertura) es agnóstico al proveedor.
+No incluye proveedores de búsqueda facial: un nombre no registrado en PROVIDERS
+queda en la cobertura como ``skipped`` y el job termina en ``partial``.
 """
 from __future__ import annotations
 
 import argparse
+import asyncio
+import hashlib
 import json
 import sys
+import time
+from collections.abc import Callable, Iterable
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol, TypedDict
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 import cv2
+import httpx
 import numpy as np
 
 MIN_SIDE = 128          # lado mínimo (px) para considerar una cara utilizable
@@ -94,19 +105,252 @@ def run(path: str | Path, out_dir: str | Path) -> dict[str, Any]:
     return {"imagen": str(path), "caras": faces}
 
 
+# ── etapa 2: motor de resultados ───────────────────────────────────────
+UA = ("Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0")
+RAW_DIR = Path("datos/raw")
+RETRY_STATUS = {429, 500, 502, 503, 504}
+MAX_TRIES = 3
+TRACKING = ("utm_", "fbclid", "gclid", "yclid", "mc_", "ref_src")
+PHASH_DIST = 6
+
+
+class Match(TypedDict, total=False):
+    provider: str
+    match_url: str
+    source_page: str
+    thumbnail_url: str
+    score: float | None
+    title: str
+    retrieved_at: str
+    thumbnail_phash: str        # opcional: hex de 64 bits, si el proveedor trae la miniatura
+
+
+class Provider(Protocol):
+    name: str
+
+    def search(self, crop: bytes, full: bytes) -> list[Match]: ...
+
+
+class Skipped(Exception):
+    """El proveedor no se pudo usar; el mensaje es el motivo que va a la cobertura."""
+
+
+PROVIDERS: dict[str, Provider] = {}
+
+
+def register(p: Provider) -> Provider:
+    PROVIDERS[p.name] = p
+    return p
+
+
+def now_iso() -> str:
+    return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+def fetch(url: str, *, client: httpx.Client | None = None, raw_dir: Path | None = None,
+          sleep: Callable[[float], None] = time.sleep, **kw: Any) -> tuple[int, str]:
+    """GET (o POST si se pasa data/files). Reintenta solo 429 y 5xx; un único UA, sin rotación.
+
+    Devuelve (status, cuerpo). status 0 = error de red. 403 y CAPTCHA no se reintentan.
+    El cuerpo crudo se guarda en <raw_dir>/<sha1(url)>.html.
+    """
+    method = "POST" if ("data" in kw or "files" in kw) else "GET"
+    own = client is None
+    c = client or httpx.Client(timeout=20, follow_redirects=True, headers={"User-Agent": UA})
+    status, text = 0, ""
+    try:
+        for attempt in range(MAX_TRIES):
+            try:
+                r = c.request(method, url, **kw)
+            except httpx.HTTPError as e:
+                return 0, f"{type(e).__name__}: {e}"
+            status, text = r.status_code, r.text
+            if status not in RETRY_STATUS or attempt == MAX_TRIES - 1:
+                break
+            ra = r.headers.get("retry-after", "")
+            sleep(min(float(ra), 30.0) if ra.isdigit() else 2.0 * 2 ** attempt)
+    finally:
+        if own:
+            c.close()
+    d = raw_dir or RAW_DIR
+    try:
+        d.mkdir(parents=True, exist_ok=True)
+        (d / f"{hashlib.sha1(url.encode()).hexdigest()}.html").write_text(text, encoding="utf-8")
+    except OSError:
+        pass
+    return status, text
+
+
+def looks_like_captcha(status: int, text: str) -> bool:
+    t = text[:20000].lower()
+    return status == 403 or "captcha" in t or "are you a robot" in t
+
+
+def check_fetch(status: int, text: str) -> None:
+    """Convierte un fetch fallido en Skipped con motivo legible."""
+    if status == 0:
+        raise Skipped(f"red: {text}")
+    if looks_like_captcha(status, text):
+        raise Skipped("captcha")
+    if status >= 400:
+        raise Skipped(f"http {status}")
+
+
+# ── consenso ───────────────────────────────────────────────────────────
+def canonical_url(url: str) -> str:
+    try:
+        u = urlsplit(url.strip())
+    except ValueError:
+        return url.strip()
+    host = (u.hostname or "").lower().removeprefix("www.").removeprefix("m.")
+    q = sorted((k, v) for k, v in parse_qsl(u.query, keep_blank_values=True)
+               if not k.lower().startswith(TRACKING))
+    path = u.path.rstrip("/") or "/"
+    return urlunsplit(("https", host, path, urlencode(q), ""))
+
+
+def domain(url: str) -> str:
+    return urlsplit(canonical_url(url)).netloc
+
+
+def phash(image_bytes: bytes) -> str | None:
+    """pHash DCT de 64 bits en hex, o None si no es una imagen."""
+    arr = cv2.imdecode(np.frombuffer(image_bytes, np.uint8), cv2.IMREAD_GRAYSCALE)
+    if arr is None:
+        return None
+    small = cv2.resize(arr, (32, 32), interpolation=cv2.INTER_AREA).astype(np.float32)
+    low = cv2.dct(small)[:8, :8]
+    bits = (low > np.median(low[1:].ravel() if low.size > 1 else low)).ravel()
+    return f"{int(''.join('1' if b else '0' for b in bits), 2):016x}"
+
+
+def hamming(a: str, b: str) -> int:
+    return (int(a, 16) ^ int(b, 16)).bit_count()
+
+
+def norm_score(score: float | None) -> float:
+    if score is None:
+        return 50.0
+    s = float(score)
+    if 0 <= s <= 1:
+        s *= 100
+    return round(max(0.0, min(s, 100.0)), 1)
+
+
+def band(score: float) -> str:
+    return "alta" if score >= 80 else "media" if score >= 50 else "baja"
+
+
+def dedupe(matches: Iterable[Match]) -> list[dict[str, Any]]:
+    """Colapsa por URL canónica, o por pHash cercano dentro del mismo dominio."""
+    out: list[dict[str, Any]] = []
+    for m in matches:
+        url = m.get("source_page") or m.get("match_url") or ""
+        if not url:
+            continue
+        key, dom, ph = canonical_url(url), domain(url), m.get("thumbnail_phash")
+        s = norm_score(m.get("score"))
+        hit = next((e for e in out if e["url"] == key or (
+            ph and e["phash"] and e["dominio"] == dom and hamming(ph, e["phash"]) <= PHASH_DIST)),
+            None)
+        if hit is None:
+            out.append({"url": key, "dominio": dom, "phash": ph, "score": s,
+                        "proveedores": {m.get("provider", "?")}, "matches": [m]})
+        else:
+            hit["proveedores"].add(m.get("provider", "?"))
+            hit["score"] = max(hit["score"], s)
+            hit["matches"].append(m)
+    return out
+
+
+def consensus(matches: Iterable[Match]) -> list[dict[str, Any]]:
+    """Clústeres por dominio; dentro, páginas de origen. 2+ proveedores = alta, 1 = baja."""
+    clusters: dict[str, dict[str, Any]] = {}
+    for e in dedupe(matches):
+        c = clusters.setdefault(e["dominio"], {"dominio": e["dominio"], "proveedores": set(),
+                                               "score": 0.0, "paginas": []})
+        c["proveedores"] |= e["proveedores"]
+        c["score"] = max(c["score"], e["score"])
+        c["paginas"].append({
+            "source_page": e["url"], "score": e["score"], "banda_score": band(e["score"]),
+            "proveedores": sorted(e["proveedores"]),
+            "titulos": sorted({m.get("title", "") for m in e["matches"]} - {""}),
+            "match_urls": sorted({m["match_url"] for m in e["matches"] if m.get("match_url")}),
+        })
+    res = []
+    for c in clusters.values():
+        c["proveedores"] = sorted(c["proveedores"])
+        c["banda"] = "alta" if len(c["proveedores"]) >= 2 else "baja"
+        c["paginas"].sort(key=lambda p: p["score"], reverse=True)
+        res.append(c)
+    res.sort(key=lambda c: (c["banda"] != "alta", -c["score"]))
+    return res
+
+
+# ── cobertura y job ────────────────────────────────────────────────────
+def search(crop: bytes, full: bytes, names: Iterable[str]) -> dict[str, Any]:
+    """Ejecuta los proveedores pedidos. Nunca lanza: cada fallo es un ``skipped`` con motivo."""
+    cobertura: dict[str, dict[str, Any]] = {}
+    matches: list[Match] = []
+    for name in names:
+        p = PROVIDERS.get(name)
+        if p is None:
+            cobertura[name] = {"estado": "skipped", "motivo": "proveedor no disponible"}
+            continue
+        try:
+            got = p.search(crop, full)
+        except Skipped as e:
+            cobertura[name] = {"estado": "skipped", "motivo": str(e)}
+            continue
+        except Exception as e:  # noqa: BLE001 - un proveedor nunca tumba el job
+            cobertura[name] = {"estado": "skipped", "motivo": f"error: {type(e).__name__}: {e}"}
+            continue
+        for m in got:
+            m.setdefault("provider", name)
+            m.setdefault("retrieved_at", now_iso())
+        matches.extend(got)
+        cobertura[name] = {"estado": "used", "coincidencias": len(got)}
+    skipped = any(c["estado"] == "skipped" for c in cobertura.values())
+    return {"estado": "partial" if skipped else "ok", "cobertura": cobertura,
+            "clusters": consensus(matches)}
+
+
+def manual_links(path: str | Path) -> list[dict[str, str]]:
+    """Enlaces de búsqueda inversa con la imagen completa, del módulo media.reverse."""
+    try:
+        from .core.models import E, Entity
+        from .modules.media import reverse
+        res = asyncio.run(reverse.run(Entity(E.IMAGE, str(path)), None, None))
+    except Exception:  # noqa: BLE001
+        return []
+    return [{"titulo": r.title, "url": r.source or ""} for r in res]
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="osint.face", description="Detección y recorte de caras")
     ap.add_argument("imagen")
     ap.add_argument("--out", default="salida/")
+    ap.add_argument("--providers", default="", help="lista separada por comas")
     args = ap.parse_args(argv)
     try:
         res = run(args.imagen, args.out)
+        full = Path(args.imagen).read_bytes()
     except (ValueError, OSError) as e:
         print(json.dumps({"error": str(e)}, ensure_ascii=False), file=sys.stderr)
         return 1
+    names = [n.strip() for n in args.providers.split(",") if n.strip()]
+    if names:
+        subj = next((f for f in res["caras"] if f["sujeto"]), None)
+        crop = Path(subj["recorte"]).read_bytes() if subj else b""
+        res.update(search(crop, full, names))
+    else:
+        res.update({"estado": "ok", "cobertura": {}, "clusters": []})
+    res["busqueda_inversa_manual"] = manual_links(args.imagen)
+    informe = Path(args.out) / "informe.json"
+    informe.write_text(json.dumps(res, ensure_ascii=False, indent=2), encoding="utf-8")
+    res["informe"] = str(informe)
     print(json.dumps(res, ensure_ascii=False, indent=2))
     return 0
-
 
 if __name__ == "__main__":
     raise SystemExit(main())

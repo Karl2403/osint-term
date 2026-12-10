@@ -13,6 +13,7 @@ import asyncio
 import hashlib
 import html
 import json
+import os
 import re
 import sys
 import time
@@ -389,6 +390,78 @@ def tineye(crop_bytes: bytes, full_bytes: bytes) -> list[Match]:
     return parse_tineye(text)
 
 
+# ── etapa 3: proveedores con key (.env) ────────────────────────────────
+ENV_FILE = Path(".env")
+
+
+def env_key(name: str, env_file: Path | None = None) -> str:
+    """Valor de ``name`` en el entorno o, si no está, en .env (KEY=valor). Vacío si no existe."""
+    if os.environ.get(name):
+        return os.environ[name].strip()
+    try:
+        lines = (env_file or ENV_FILE).read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return ""
+    for ln in lines:
+        k, sep, v = ln.strip().removeprefix("export ").partition("=")
+        if sep and k.strip() == name:
+            return v.strip().strip("'\"")
+    return ""
+
+
+def require_key(name: str) -> str:
+    key = env_key(name)
+    if not key:
+        raise Skipped("sin key")
+    return key
+
+
+BING_URL = "https://api.bing.microsoft.com/v7.0/images/visualsearch"
+
+
+def parse_bing(raw_text: str) -> list[Match]:
+    """Matches de la respuesta JSON de Bing Visual Search API. Función pura, sin red.
+
+    tags[].actions[] con actionType == "PagesIncluding" → data.value[] =
+    {hostPageUrl, contentUrl, thumbnailUrl, name}. Sin puntuación: score = None.
+    """
+    try:
+        data = json.loads(raw_text)
+    except ValueError:
+        return []
+    out: list[Match] = []
+    for tag in (data.get("tags") or []) if isinstance(data, dict) else []:
+        for act in tag.get("actions") or []:
+            if act.get("actionType") != "PagesIncluding":
+                continue
+            for v in (act.get("data") or {}).get("value") or []:
+                page = v.get("hostPageUrl") or ""
+                if page:
+                    out.append(Match(provider="bing", match_url=v.get("contentUrl") or "",
+                                     source_page=page, thumbnail_url=v.get("thumbnailUrl") or "",
+                                     score=None, title=v.get("name") or ""))
+    return out
+
+
+def bing(crop_bytes: bytes, full_bytes: bytes) -> list[Match]:
+    """Bing Visual Search API con BING_KEY (cabecera Ocp-Apim-Subscription-Key)."""
+    key = require_key("BING_KEY")
+    status, text = fetch(BING_URL, headers={"Ocp-Apim-Subscription-Key": key},
+                         files={"image": ("blob.jpg", crop_bytes, "image/jpeg")})
+    check_fetch(status, text)
+    return parse_bing(text)
+
+
+def google_lens(crop_bytes: bytes, full_bytes: bytes) -> list[Match]:
+    """Google Lens vía SerpAPI con SERPAPI_KEY.
+
+    El motor google_lens de SerpAPI solo acepta la URL pública de una imagen, no una subida,
+    y el motor recibe bytes: con key queda skipped con ese motivo hasta que haya URL.
+    """
+    require_key("SERPAPI_KEY")
+    raise Skipped("serpapi google_lens necesita una URL pública de la imagen, no admite subida")
+
+
 class _FnProvider:
     def __init__(self, name: str, fn: Callable[[bytes, bytes], list[Match]]) -> None:
         self.name, self.search = name, fn
@@ -396,6 +469,8 @@ class _FnProvider:
 
 PROVIDERS["yandex"] = _FnProvider("yandex", yandex)
 PROVIDERS["tineye"] = _FnProvider("tineye", tineye)
+PROVIDERS["bing"] = _FnProvider("bing", bing)
+PROVIDERS["google_lens"] = _FnProvider("google_lens", google_lens)
 
 
 # ── cobertura y job ────────────────────────────────────────────────────
@@ -450,6 +525,8 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps({"error": str(e)}, ensure_ascii=False), file=sys.stderr)
         return 1
     names = [n.strip() for n in args.providers.split(",") if n.strip()]
+    if names == ["all"]:
+        names = list(PROVIDERS)
     if names:
         subj = next((f for f in res["caras"] if f["sujeto"]), None)
         crop = Path(subj["recorte"]).read_bytes() if subj else b""
@@ -461,7 +538,19 @@ def main(argv: list[str] | None = None) -> int:
     informe.write_text(json.dumps(res, ensure_ascii=False, indent=2), encoding="utf-8")
     res["informe"] = str(informe)
     print(json.dumps(res, ensure_ascii=False, indent=2))
+    if res["cobertura"]:
+        print(coverage_table(res["cobertura"], res["estado"]), file=sys.stderr)
     return 0
+
+
+def coverage_table(cobertura: dict[str, dict[str, Any]], estado: str) -> str:
+    w = max(len("proveedor"), *(len(n) for n in cobertura))
+    rows = [f"{'proveedor':<{w}}  {'estado':<7}  detalle", f"{'-' * w}  -------  -------"]
+    for n, c in cobertura.items():
+        det = c.get("motivo") or f"{c.get('coincidencias', 0)} coincidencias"
+        rows.append(f"{n:<{w}}  {c['estado']:<7}  {det}")
+    rows.append(f"job: {estado}")
+    return "\n".join(rows)
 
 if __name__ == "__main__":
     raise SystemExit(main())

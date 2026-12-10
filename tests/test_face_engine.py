@@ -206,3 +206,70 @@ def test_consenso_con_fixtures_reales_de_dos_proveedores():
 
 def test_tineye_registrado():
     assert face.PROVIDERS["tineye"].name == "tineye"
+
+
+# ── etapa 3: proveedores con key ───────────────────────────────────────
+KEYS = ("BING_KEY", "SERPAPI_KEY")
+
+
+@pytest.fixture
+def sin_keys(monkeypatch, tmp_path):
+    for k in KEYS:
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setattr(face, "ENV_FILE", tmp_path / ".env")  # .env vacío / inexistente
+
+    def no_red(*a, **kw):
+        raise AssertionError("un proveedor sin key no debe salir a la red")
+    monkeypatch.setattr(face, "fetch", no_red)
+
+
+@pytest.mark.parametrize("name", ["bing", "google_lens"])
+def test_sin_key_queda_skipped_y_el_job_sigue(sin_keys, name):
+    res = face.search(b"x", b"x", [name])
+    assert res["cobertura"][name] == {"estado": "skipped", "motivo": "sin key"}
+    assert res["estado"] == "partial" and res["clusters"] == []
+
+
+def test_env_key_lee_dotenv(monkeypatch, tmp_path):
+    monkeypatch.delenv("BING_KEY", raising=False)
+    env = tmp_path / ".env"
+    env.write_text("# comentario\nexport BING_KEY='abc'\nOTRA=1\n", encoding="utf-8")
+    assert face.env_key("BING_KEY", env) == "abc"
+    assert face.env_key("SERPAPI_KEY", env) == ""
+
+
+def test_google_lens_con_key_skipped_por_falta_de_url(monkeypatch):
+    monkeypatch.setenv("SERPAPI_KEY", "k")
+    res = face.search(b"x", b"x", ["google_lens"])
+    assert res["cobertura"]["google_lens"]["estado"] == "skipped"
+    assert "URL" in res["cobertura"]["google_lens"]["motivo"]
+
+
+def test_parse_bing_muestra_sintetica():
+    # muestra escrita a mano con la forma documentada de la API, no un crudo real
+    raw = json.dumps({"tags": [{"actions": [
+        {"actionType": "VisualSearch", "data": {"value": [{"hostPageUrl": "https://no.es"}]}},
+        {"actionType": "PagesIncluding", "data": {"value": [
+            {"hostPageUrl": "https://a.es/p", "contentUrl": "https://a.es/i.jpg",
+             "thumbnailUrl": "https://tse.mm.bing.net/th?id=1", "name": "A"},
+            {"contentUrl": "https://sin-pagina.es/i.jpg"}]}}]}]})
+    got = face.parse_bing(raw)
+    assert [(x["source_page"], x["match_url"], x["title"], x["score"]) for x in got] == \
+        [("https://a.es/p", "https://a.es/i.jpg", "A", None)]
+    assert face.parse_bing("") == [] and face.parse_bing("[]") == []
+
+
+def test_providers_all_sin_keys_partial_tabla_y_exit_0(sin_keys, monkeypatch, tmp_path, capsys):
+    def caido(crop, full):
+        raise face.Skipped("sin red en tests")
+    provs = dict(face.PROVIDERS)
+    for n in ("yandex", "tineye"):
+        provs[n] = face._FnProvider(n, caido)
+    monkeypatch.setattr(face, "PROVIDERS", provs)
+    assert face.main([str(FIX), "--out", str(tmp_path), "--providers", "all"]) == 0
+    rep = json.loads((tmp_path / "informe.json").read_text())
+    assert rep["estado"] == "partial"
+    assert set(rep["cobertura"]) == set(provs)
+    assert all(c["estado"] == "skipped" for c in rep["cobertura"].values())
+    err = capsys.readouterr().err
+    assert "proveedor" in err and "job: partial" in err

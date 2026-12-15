@@ -20,6 +20,8 @@ email = ["holehe>=1.61"]
 pdf = ["playwright>=1.40"]
 # OpenCV 5 saca los Haar cascades del paquete principal
 face = ["opencv-python-headless>=4.8,<5", "numpy>=1.26"]
+# PimEyes: navegador headless (después: playwright install chromium)
+face-browser = ["playwright>=1.44"]
 
 [project.scripts]
 osint = "osint.cli:main"

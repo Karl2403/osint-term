@@ -29,7 +29,7 @@ MAX_IMAGES = 12
 IMG_EXT = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".tif", ".tiff"}
 
 SECTIONS: list[tuple[str, str]] = [
-    ("resumen", "Resumen"), ("identidad", "Identidad probable"), ("rostro", "Rostro"),
+    ("resumen", "Resumen"), ("identidad", "Identidad probable"), ("rostro", "Rostro"), ("parecidos", "Parecidos"),
     ("imagen", "Imagen y metadatos"), ("geo", "Geolocalización"),
     ("inversa", "Búsqueda inversa"), ("email", "Email"), ("telefono", "Teléfono"),
     ("usernames", "Usernames"), ("dominios", "Dominios e IP"), ("empresa", "Empresa"),
@@ -39,7 +39,7 @@ SECTIONS: list[tuple[str, str]] = [
 
 # prefijo de módulo → sección (el primero que encaje)
 _MODULE_SECTION = [
-    ("media.reverse", "inversa"), ("media.faces", "rostro"), ("face", "rostro"), ("media", "imagen"),
+    ("media.reverse", "inversa"), ("media.faces.parecidos", "parecidos"), ("media.faces", "rostro"), ("face", "rostro"), ("media", "imagen"),
     ("person", "identidad"), ("email", "email"), ("phone", "telefono"),
     ("username", "usernames"), ("company", "empresa"),
     ("dns", "dominios"), ("web", "dominios"), ("ip", "dominios"), ("asn", "dominios"),
@@ -379,7 +379,7 @@ def build_data(job_dir: Path, job: dict[str, Any]) -> dict[str, Any]:
     ent_by_type = Counter(e["type"] for e in entities.values())
     sec_counts = {
         "resumen": len(real), "identidad": counts["identidad"] + ent_by_type["person"],
-        "rostro": counts["rostro"], "imagen": counts["imagen"] + len(images),
+        "rostro": counts["rostro"], "parecidos": counts["parecidos"], "imagen": counts["imagen"] + len(images),
         "geo": 1 if geo else 0, "inversa": counts["inversa"], "email": counts["email"],
         "telefono": counts["telefono"],
         "usernames": counts["usernames"] + ent_by_type["username"] + ent_by_type["social"],

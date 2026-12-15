@@ -86,7 +86,7 @@ def _slug(url: str) -> str:
     return re.sub(r"[_+-]+", " ", re.sub(r"\.[a-z0-9]{2,4}$", "", last, flags=re.IGNORECASE)).strip()
 
 
-def _docs(raw: str, source_page: str) -> list[tuple[str, str, str]]:
+def _docs(raw: str, source_page: str, cfg: dict[str, Any] | None = None) -> list[tuple[str, str, str]]:
     """Textos donde buscar nombres: (texto, fuente, página donde aparece)."""
     docs: list[tuple[str, str, str]] = []
     matches: list[face.Match] = []
@@ -95,18 +95,26 @@ def _docs(raw: str, source_page: str) -> list[tuple[str, str, str]]:
         matches = face.parse_tineye(raw)
     else:
         matches = face.parse_yandex(raw)
-        p = _Meta()
-        try:
-            p.feed(raw)
-            p.close()
-        except Exception:  # noqa: BLE001, S110 - HTML roto: lo que se haya leído vale
-            pass
-        docs += [(t, f, source_page) for t, f in p.out]
-        if source_page:
-            docs.append((_slug(source_page), "url", source_page))
+        if not matches and "pimeyes" in raw[:2000].lower():
+            matches = face.parse_pimeyes(raw)     # la página es de PimEyes, no del sujeto: sin meta
+        else:
+            p = _Meta()
+            try:
+                p.feed(raw)
+                p.close()
+            except Exception:  # noqa: BLE001, S110 - HTML roto: lo que se haya leído vale
+                pass
+            docs += [(t, f, source_page) for t, f in p.out]
+            if source_page:
+                docs.append((_slug(source_page), "url", source_page))
+    cara_min = float(face.thresholds(cfg)["cara_min"])
     for m in matches:
+        cara = m.get("bloque") == "cara"
+        sc = m.get("score")
+        if cara and (m.get("bloqueado") or (sc is not None and face.norm_score(sc) < cara_min)):
+            continue        # sin origen legible o bajo cara_min: no aporta nombre
         page = m.get("source_page") or ""
-        prov = m.get("provider", "?")
+        prov = m.get("provider", "?") + (":cara" if cara else "")
         if m.get("title"):
             docs.append((m["title"], f"{prov}:title", page))
         if page:
@@ -128,9 +136,9 @@ def _names(text: str) -> list[str]:
     return out
 
 
-def _candidates(raw: str, source_page: str) -> list[tuple[str, str, str]]:
+def _candidates(raw: str, source_page: str, cfg: dict[str, Any] | None = None) -> list[tuple[str, str, str]]:
     """(nombre, fuente, página), ordenado por nº de páginas distintas que lo apoyan."""
-    occ = [(n, f, pg) for t, f, pg in _docs(raw, source_page) for n in _names(t)]
+    occ = [(n, f, pg) for t, f, pg in _docs(raw, source_page, cfg) for n in _names(t)]
     support: dict[str, set[str]] = defaultdict(set)
     for n, _, pg in occ:
         support[n].add(face.canonical_url(pg) if pg else "")
@@ -188,7 +196,9 @@ def _person_from(cands: list[tuple[str, str, str]], origin: str,
                       "justificacion": f"'{alt}' contiene el nombre completo '{name}'"})
     support = len(pages) or 1
     provs = sorted({f.split(":", 1)[0] for f, _ in mine} & set(face.PROVIDERS))
-    firme = len(provs) >= int(face.thresholds(cfg)["nombre_min_proveedores"])
+    # las caras de PimEyes (fuente "pimeyes:cara:…") nunca afirman un nombre por sí solas
+    indep = {f.split(":", 1)[0] for f, _ in mine if ":cara:" not in f} & set(face.PROVIDERS)
+    firme = len(indep) >= int(face.thresholds(cfg)["nombre_min_proveedores"])
     return Entity(E.PERSON, name, depth=1, source="face.pivot", meta={
         "candidata": not firme, "apoyo_paginas": support,
         "proveedores": provs, "afirmada": firme,
@@ -200,7 +210,7 @@ def _person_from(cands: list[tuple[str, str, str]], origin: str,
 def build_person(raw_html: str, source_page: str, cfg: dict[str, Any] | None = None) -> Entity | None:
     """Entidad person candidata del crudo (página o respuesta de proveedor), o None."""
     try:
-        return _person_from(_candidates(raw_html or "", source_page), source_page or "crudo", cfg)
+        return _person_from(_candidates(raw_html or "", source_page, cfg), source_page or "crudo", cfg)
     except Exception:  # noqa: BLE001
         return None
 
@@ -210,7 +220,7 @@ def person_from_raws(raws: list[tuple[str, str]], cfg: dict[str, Any] | None = N
     cands: list[tuple[str, str, str]] = []
     for raw, origin in raws:
         try:
-            cands += _candidates(raw, origin if origin.startswith("http") else "")
+            cands += _candidates(raw, origin if origin.startswith("http") else "", cfg)
         except Exception:  # noqa: BLE001, S112 - un crudo ilegible no tumba el resto
             continue
     support: dict[str, set[str]] = defaultdict(set)
@@ -459,8 +469,12 @@ def stage(res: dict[str, Any], args: Any) -> dict[str, Any]:
         subj = next((f for f in res.get("caras", []) if f.get("sujeto")), None)
         crop = Path(subj["recorte"]).read_bytes() if subj else b""
         raws = saved_raws(crop) if crop else []
+        cara_min = float(face.thresholds(getattr(args, "cfg", None))["cara_min"])
         cl_docs = [(f"<title>{escape(t)}</title>", p["source_page"])
-                   for c in res.get("clusters", []) for p in c["paginas"] for t in p["titulos"] or [""]]
+                   for c in res.get("clusters", []) for p in c["paginas"]
+                   if not (p.get("bloque") == "cara" and (p.get("bloqueado") or (
+                       p.get("score_origen") is not None and p["score_origen"] < cara_min)))
+                   for t in p["titulos"] or [""]]
         person = person_from_raws(raws + cl_docs, getattr(args, "cfg", None))
         if person is None:
             cfg["cobertura"]["persona"] = {"estado": "skipped", "motivo": "sin nombre candidato"}

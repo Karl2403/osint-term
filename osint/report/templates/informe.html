@@ -449,6 +449,12 @@ var R = {
     listFindings('identidad', b);
   },
   rostro: function (b) { listFindings('rostro', b, {openData: true}); },
+  parecidos: function (b) {
+    var fs = findingsOf('parecidos');
+    if (!fs.length) { b.appendChild(empty()); return; }
+    b.appendChild(el('h3', null, 'Misma cara (PimEyes)'));
+    fs.forEach(function (f) { b.appendChild(findingRow(f, {openData: true})); });
+  },
   imagen: function (b) {
     var g = el('div', {'class': 'gallery'});
     (D.images || []).forEach(function (i) { var x = imgButton(i); if (x) g.appendChild(x); });

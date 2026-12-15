@@ -274,6 +274,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--menu", action="store_true", help="elegir módulos de forma interactiva")
     p.add_argument("--tui", action="store_true", help="interfaz guiada")
     p.add_argument("--keys", action="store_true", help="estado de las claves de API")
+    p.add_argument("--pimeyes-login", action="store_true",
+                   help="abre el navegador visible, espera a que entres en PimEyes y guarda la sesión")
     p.add_argument("--version", action="version", version=f"osint-term {__version__}")
     return p
 
@@ -286,6 +288,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.list:
         print_catalogue()
         return 0
+
+    if args.pimeyes_login:
+        from . import face_pimeyes
+        return face_pimeyes.login()
 
     if args.keys:
         for k, ok in keys.status().items():

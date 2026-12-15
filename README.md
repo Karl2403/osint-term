@@ -55,7 +55,7 @@ la semilla) y hasta `max_entities`, para no desbordarse con terceros (CDN, regis
 - **email**: validate, xposedornot, gravatar, holehe, breaches† (HIBP), smtp*
 - **username**: enumerate (26 sitios calibrados), github
 - **person**: public (Wikipedia, Wikidata, OpenAlex, ORCID, GitHub por nombre)
-- **media.faces**: detecta caras, busca el rostro (Yandex, TinEye; Bing/Lens con clave) y pivota por nombre solo si es figura pública verificable (filtro en `face_pivot.is_known_person`); requiere `pip install -e .[face]`
+- **media.faces**: detecta caras, busca el rostro (Yandex, TinEye; Bing/Lens con clave; PimEyes con navegador y `--pimeyes-login`: coincidencias gratis, dominios y URLs de origen solo con desbloqueo de pago) y pivota por nombre solo si es figura pública verificable (filtro en `face_pivot.is_known_person`); requiere `pip install -e .[face]` (PimEyes: además `.[face-browser]`)
 - **person / company / phone**: search, registry, info
 - **crypto / hash / url / intel**: address, lookup, analyze, virustotal†
 - **leak**: dorks, github†, intelx†

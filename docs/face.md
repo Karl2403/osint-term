@@ -22,7 +22,44 @@
     `busqueda_inversa_manual`.
   - **No incluye** proveedores de búsqueda facial (Yandex con recorte, search4faces):
     pedidos por `--providers`, quedan `skipped` / "proveedor no disponible".
-- [ ] Etapa 3 — proveedores con clave/navegador: no implementada.
+- [ ] **Etapa 3 — proveedores con clave/navegador: solo PimEyes hecho** (facecheck y lenso siguen
+  como hueco "sin cliente implementado").
+  - **PimEyes (`osint/face_pimeyes.py`, extra `pip install -e .[face-browser] && playwright install chromium`).**
+    Playwright síncrono en un hilo propio, chromium 1440×900, un solo UA, 60 s de reloj por
+    búsqueda, una búsqueda por recorte y ejecución. Navegador cerrado en `finally`.
+  - **Sesión (obligatoria):** `osint --pimeyes-login` (o `python -m osint.face --pimeyes-login`)
+    abre el navegador visible, esperas a entrar a mano y guarda las cookies en
+    `datos/pimeyes_sesion.json` (ignorado por git, permisos 600). Sin ese fichero:
+    `skipped` / "sin sesión de PimEyes". Sin playwright: `skipped` / "sin navegador: …".
+  - **Qué necesita pago y qué no:**
+    | | cuenta gratuita | cuenta con desbloqueo de pago |
+    |---|---|---|
+    | nº de coincidencias y miniaturas | sí | sí |
+    | dominio y URL de origen | **no** (`bloqueado=True`, `source_page` = URL de resultados) | sí |
+    PimEyes ofrece "Unlock access to current search results for 17.99 EUR"; sin él, el informe
+    muestra el recuento, el enlace de resultados y la nota "orígenes tras pago". No se inventan dominios.
+  - **Flujo:** POST multipart de la imagen desde la página `https://pimeyes.com/en` (el navegador
+    rellena `input[type=file]`); redirige a `/en/search/<hash>?faces=<token>`. El token `faces` se
+    guarda en `datos/raw/pimeyes_<sha1(recorte)>.json` y reconsultar esa URL devuelve los mismos
+    resultados sin volver a subir. Ruta real del formulario (`/en/search` o `/api/search/new`):
+    **sin verificar**, hay que mirarla en la pestaña Red del navegador.
+  - **Caché:** si existe `datos/raw/pimeyes_<sha1>.html` se parsea sin navegar. Si el crudo es de
+    una búsqueda sin sesión y ahora hay sesión, se reutiliza el token (no se vuelve a subir).
+  - **Captcha de Cloudflare / límite diario gratis:** se declaran, no se rodean:
+    `skipped` / "captcha o bloqueo (pimeyes)" o "límite diario de búsquedas gratis (pimeyes)".
+  - **`PIMEYES_KEY` (API oficial): NO implementada.** Son dos caminos distintos y el de la API
+    no existe aquí (esquema no público); la clave no cambia el camino del navegador.
+  - **Modelo:** cada `Match` lleva `bloque="cara"`, `provider="pimeyes"`, `bloqueado`, `angulo` si el
+    sitio lo etiqueta y `score` solo si lo da. En el consenso, una página "cara" legible con score
+    vacío o ≥ `face.cara_min` (70) sube el clúster a banda `alta`; el clúster conserva `bloque="cara"`
+    y el orden es sitios > cara > similares > entidad. Las páginas bloqueadas no suben banda.
+    Un nombre apoyado solo por caras queda `candidata`, nunca `afirmada`.
+  - **Informe:** sección `parecidos`, subapartado "Misma cara (PimEyes)" con recuento, miniaturas
+    (como enlaces: el informe no carga recursos externos) y, si hay bloqueo, enlace de resultados.
+  - **Estado del parser:** `parse_pimeyes` es heurístico (tarjetas = miniaturas https; origen =
+    enlace externo en la tarjeta). No hay `fixtures/raw_pimeyes.html` todavía: los tests contra
+    captura real se saltan hasta ejecutar `python -m osint.face_pimeyes --capture
+    fixtures/jobs/DEMO/images/retrato_sintetico.png` con sesión y sin captcha.
 - [x] **Etapa 4 v1 — nombre candidato y pivotes (`osint/face_pivot.py`).**
   `python -m osint.face <imagen> --depth 2 --budget 20 [--offline]`.
   - `extract_name(raw)`: candidatos `(valor, fuente)` desde og:title, `<title>`,

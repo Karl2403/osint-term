@@ -57,8 +57,30 @@ async def run(ent: Entity, http, cfg) -> list[Result]:
         if c["estado"] == "skipped":
             out.append(result(M, "media", ent, f"skipped {name}: {c['motivo']}", severity=Sev.INFO,
                               confidence=100))
+    caras = [(cl, pg) for cl in res.get("clusters", []) for pg in cl["paginas"] if pg.get("bloque") == "cara"]
+    if caras:
+        n = sum(pg.get("n_matches", 1) for _, pg in caras)
+        miniaturas = sorted({t for _, pg in caras for t in pg.get("miniaturas", [])})
+        bloq = [pg for _, pg in caras if pg.get("bloqueado")]
+        data: dict = {"coincidencias": n, "miniaturas": miniaturas[:60],
+                      "origenes_legibles": sum(pg.get("n_matches", 1) for _, pg in caras if not pg.get("bloqueado"))}
+        note = ""
+        if bloq:
+            data["enlace_resultados"] = bloq[0]["source_page"]
+            note = "Orígenes tras pago: PimEyes muestra la coincidencia pero no dominio ni URL sin desbloqueo."
+        out.append(result(M + ".parecidos", "media", ent, f"Misma cara (PimEyes): {n} coincidencia(s)",
+                          kind="finding", severity=Sev.LOW, confidence=40,
+                          source=bloq[0]["source_page"] if bloq else None, data=data, note=note))
+        for cl, pg in caras:
+            if pg.get("bloqueado"):
+                continue
+            out.append(result(M + ".parecidos", "media", ent, f"Misma cara en {cl['dominio']}"
+                              + (f": {pg['titulos'][0][:80]}" if pg["titulos"] else ""),
+                              kind="finding", severity=Sev.LOW,
+                              source=pg["source_page"], confidence=45,
+                              data={"score": pg.get("score_origen"), "angulo": ", ".join(pg.get("angulos", []))}))
     for cl in res.get("clusters", [])[:25]:
-        for pg in cl["paginas"][:3]:
+        for pg in [p for p in cl["paginas"] if p.get("bloque") != "cara"][:3]:
             out.append(result(M, "media", ent,
                               f"Rostro/imagen aparece en {cl['dominio']} ({', '.join(cl['proveedores'])})"
                               + (f": {pg['titulos'][0][:80]}" if pg["titulos"] else ""),

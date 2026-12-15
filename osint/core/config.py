@@ -40,7 +40,8 @@ DEFAULTS: dict[str, Any] = {
     "max_entities": 150, "module_timeout": 150, "port_timeout": 2.5,
     # umbrales del consenso facial: banda por puntuación y mínimo de proveedores coincidentes
     "face": {"banda_alta": 80, "banda_media": 50, "consenso_min_proveedores": 2,
-             "nombre_min_proveedores": 2, "confianza_candidato_max": 45},
+             "nombre_min_proveedores": 2, "confianza_candidato_max": 45,
+             "cara_min": 70},
 }
 
 KEY_ENV = {

@@ -17,5 +17,6 @@ evidencias/
 .coverage
 htmlcov/
 datos/*
+datos/pimeyes_sesion.json
 !datos/personas_conocidas.json
 salida/

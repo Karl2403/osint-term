@@ -3,8 +3,9 @@
 Uso: python -m osint.face <imagen> --out salida/ [--providers a,b]
 
 El motor (Match, Provider, fetch, consensus, cobertura) es agnóstico al proveedor.
-No incluye proveedores de búsqueda facial: un nombre no registrado en PROVIDERS
-queda en la cobertura como ``skipped`` y el job termina en ``partial``.
+Proveedor facial implementado: PimEyes (navegador, ver face_pimeyes). Un nombre no registrado
+en PROVIDERS (o facecheck/lenso, sin cliente) queda en la cobertura como ``skipped`` y el job
+termina en ``partial``.
 """
 from __future__ import annotations
 
@@ -115,6 +116,11 @@ RETRY_STATUS = {429, 500, 502, 503, 504}
 MAX_TRIES = 3
 TRACKING = ("utm_", "fbclid", "gclid", "yclid", "mc_", "ref_src")
 PHASH_DIST = 6
+BLOQUES = ("sitios", "cara", "similares", "entidad")    # orden de prioridad en el informe
+
+
+def _rank(bloque: str) -> int:
+    return BLOQUES.index(bloque) if bloque in BLOQUES else len(BLOQUES)
 
 
 class Match(TypedDict, total=False):
@@ -126,6 +132,9 @@ class Match(TypedDict, total=False):
     title: str
     retrieved_at: str
     thumbnail_phash: str        # opcional: hex de 64 bits, si el proveedor trae la miniatura
+    bloque: str                 # sitios (por defecto) | cara | similares | entidad
+    bloqueado: bool             # el origen existe pero no se pudo leer (paywall / sin sesión de pago)
+    angulo: str                 # etiqueta de ángulo del rostro, si el proveedor la da
 
 
 class Provider(Protocol):
@@ -276,28 +285,43 @@ def dedupe(matches: Iterable[Match]) -> list[dict[str, Any]]:
 def consensus(matches: Iterable[Match], cfg: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     """Clústeres por dominio; dentro, páginas de origen.
 
-    Banda alta con ``consenso_min_proveedores`` o más proveedores (config ``face``), baja si no.
+    Banda alta con ``consenso_min_proveedores`` o más proveedores (config ``face``), o con una
+    página ``bloque == "cara"`` legible (no bloqueada) y con score vacío o ≥ ``cara_min``; baja si no.
+    El ``bloque`` del clúster es el mejor de sus páginas: sitios > cara > similares > entidad.
     """
-    minimo = int(thresholds(cfg)["consenso_min_proveedores"])
+    t = thresholds(cfg)
+    minimo, cara_min = int(t["consenso_min_proveedores"]), float(t["cara_min"])
     clusters: dict[str, dict[str, Any]] = {}
     for e in dedupe(matches):
         c = clusters.setdefault(e["dominio"], {"dominio": e["dominio"], "proveedores": set(),
                                                "score": 0.0, "paginas": []})
         c["proveedores"] |= e["proveedores"]
         c["score"] = max(c["score"], e["score"])
+        ms = e["matches"]
+        raws = [norm_score(m["score"]) for m in ms if m.get("score") is not None]
         c["paginas"].append({
             "source_page": e["url"], "score": e["score"], "banda_score": band(e["score"], cfg),
+            "score_origen": max(raws) if raws else None,
+            "bloque": min((m.get("bloque") or "sitios" for m in ms), key=_rank),
+            "bloqueado": all(bool(m.get("bloqueado")) for m in ms),
+            "n_matches": len(ms),
+            "miniaturas": sorted({m["thumbnail_url"] for m in ms if m.get("thumbnail_url")}),
+            "angulos": sorted({m["angulo"] for m in ms if m.get("angulo")}),
             "proveedores": sorted(e["proveedores"]),
-            "titulos": sorted({m.get("title", "") for m in e["matches"]} - {""}),
-            "match_urls": sorted({m["match_url"] for m in e["matches"] if m.get("match_url")}),
+            "titulos": sorted({m.get("title", "") for m in ms} - {""}),
+            "match_urls": sorted({m["match_url"] for m in ms if m.get("match_url")}),
         })
     res = []
     for c in clusters.values():
         c["proveedores"] = sorted(c["proveedores"])
-        c["banda"] = "alta" if len(c["proveedores"]) >= minimo else "baja"
-        c["paginas"].sort(key=lambda p: p["score"], reverse=True)
+        pgs = c["paginas"]
+        cara_ok = any(p["bloque"] == "cara" and not p["bloqueado"]
+                      and (p["score_origen"] is None or p["score_origen"] >= cara_min) for p in pgs)
+        c["banda"] = "alta" if len(c["proveedores"]) >= minimo or cara_ok else "baja"
+        c["bloque"] = min((p["bloque"] for p in pgs), key=_rank)
+        pgs.sort(key=lambda p: p["score"], reverse=True)
         res.append(c)
-    res.sort(key=lambda c: (c["banda"] != "alta", -c["score"]))
+    res.sort(key=lambda c: (_rank(c["bloque"]), c["banda"] != "alta", -c["score"]))
     return res
 
 
@@ -530,7 +554,23 @@ PROVIDERS["yandex"] = _FnProvider("yandex", yandex)
 PROVIDERS["tineye"] = _FnProvider("tineye", tineye)
 PROVIDERS["bing"] = _FnProvider("bing", bing)
 PROVIDERS["google_lens"] = _FnProvider("google_lens", google_lens)
-for _n, _env in (("pimeyes", "PIMEYES_KEY"), ("facecheck", "FACECHECK_KEY"), ("lenso", "LENSO_KEY")):
+
+
+# ── etapa 3: PimEyes (navegador headless; la lógica vive en face_pimeyes) ──
+def parse_pimeyes(raw_html: str) -> list[Match]:
+    """Matches del HTML de resultados de PimEyes. Función pura; ver ``face_pimeyes.parse_pimeyes``."""
+    from . import face_pimeyes
+    return face_pimeyes.parse_pimeyes(raw_html)
+
+
+def pimeyes(crop_bytes: bytes, full_bytes: bytes) -> list[Match]:
+    """Búsqueda facial en PimEyes con navegador headless; ver ``face_pimeyes.pimeyes``."""
+    from . import face_pimeyes
+    return face_pimeyes.pimeyes(crop_bytes, full_bytes)
+
+
+PROVIDERS["pimeyes"] = _FnProvider("pimeyes", pimeyes)
+for _n, _env in (("facecheck", "FACECHECK_KEY"), ("lenso", "LENSO_KEY")):
     PROVIDERS[_n] = _FnProvider(_n, _sin_cliente(_env))
 
 
@@ -576,12 +616,19 @@ def manual_links(path: str | Path) -> list[dict[str, str]]:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="osint.face", description="Detección y recorte de caras")
-    ap.add_argument("imagen")
+    ap.add_argument("imagen", nargs="?")
     ap.add_argument("--out", default="salida/")
+    ap.add_argument("--pimeyes-login", action="store_true",
+                    help="abre el navegador visible para entrar en PimEyes y guarda la sesión")
     ap.add_argument("--providers", default="", help="lista separada por comas")
     from . import face_pivot
     face_pivot.add_args(ap)
     args = ap.parse_args(argv)
+    if args.pimeyes_login:
+        from . import face_pimeyes
+        return face_pimeyes.login()
+    if not args.imagen:
+        ap.error("falta la imagen")
     try:
         res = run(args.imagen, args.out)
         full = Path(args.imagen).read_bytes()
@@ -618,4 +665,7 @@ def coverage_table(cobertura: dict[str, dict[str, Any]], estado: str) -> str:
     return "\n".join(rows)
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    # con ``python -m`` este fichero es ``__main__``: se reentra por ``osint.face`` para que
+    # ``Skipped`` y ``PROVIDERS`` sean los mismos objetos que ven los proveedores importados
+    from osint.face import main as _main  # noqa: PLW0406
+    raise SystemExit(_main())

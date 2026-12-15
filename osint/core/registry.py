@@ -4,14 +4,14 @@ from __future__ import annotations
 import importlib
 import pkgutil
 from collections import defaultdict
-from collections.abc import Awaitable, Callable
+from collections.abc import Callable, Coroutine
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from .models import E
 
-Handler = Callable[..., Awaitable[list]]
+Handler = Callable[..., Coroutine[Any, Any, list]]
 
 
 @dataclass(slots=True)

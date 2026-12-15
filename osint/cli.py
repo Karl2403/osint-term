@@ -274,6 +274,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--menu", action="store_true", help="elegir módulos de forma interactiva")
     p.add_argument("--tui", action="store_true", help="interfaz guiada")
     p.add_argument("--keys", action="store_true", help="estado de las claves de API")
+    p.add_argument("--face", action="store_true",
+                   help="caras: detecta y busca el rostro de la imagen dada (vía normal; no uses python -m osint.face)")
+    p.add_argument("--providers", default="", help="con --face: proveedores separados por comas, o all")
+    p.add_argument("--face-out", default="salida/", help="con --face: directorio del informe")
     p.add_argument("--pimeyes-login", action="store_true",
                    help="abre el navegador visible, espera a que entres en PimEyes y guarda la sesión")
     p.add_argument("--version", action="version", version=f"osint-term {__version__}")
@@ -288,6 +292,16 @@ def main(argv: list[str] | None = None) -> int:
     if args.list:
         print_catalogue()
         return 0
+
+    if args.face:
+        if not args.targets:
+            console.print("[red]--face necesita la ruta de una imagen[/red]")
+            return 2
+        from . import face
+        fa = [args.targets[0], "--out", args.face_out, "--providers", args.providers]
+        if args.depth:
+            fa += ["--depth", str(args.depth)]
+        return face.main(fa)
 
     if args.pimeyes_login:
         from . import face_pimeyes

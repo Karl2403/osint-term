@@ -132,7 +132,7 @@ class Match(TypedDict, total=False):
     title: str
     retrieved_at: str
     thumbnail_phash: str        # opcional: hex de 64 bits, si el proveedor trae la miniatura
-    bloque: str                 # sitios (por defecto) | cara | similares | entidad
+    bloque: str                 # sitios | cara | similares (si falta) | entidad
     bloqueado: bool             # el origen existe pero no se pudo leer (paywall / sin sesión de pago)
     angulo: str                 # etiqueta de ángulo del rostro, si el proveedor la da
 
@@ -236,6 +236,16 @@ def phash(image_bytes: bytes) -> str | None:
     return f"{int(''.join('1' if b else '0' for b in bits), 2):016x}"
 
 
+def dhash(image_bytes: bytes) -> str | None:
+    """dHash de 64 bits en hex (9x8, gradiente horizontal), o None si no es una imagen."""
+    arr = cv2.imdecode(np.frombuffer(image_bytes, np.uint8), cv2.IMREAD_GRAYSCALE)
+    if arr is None:
+        return None
+    small = cv2.resize(arr, (9, 8), interpolation=cv2.INTER_AREA)
+    bits = (small[:, 1:] > small[:, :-1]).ravel()
+    return f"{int(''.join('1' if b else '0' for b in bits), 2):016x}"
+
+
 def hamming(a: str, b: str) -> int:
     return (int(a, 16) ^ int(b, 16)).bit_count()
 
@@ -286,7 +296,8 @@ def consensus(matches: Iterable[Match], cfg: dict[str, Any] | None = None) -> li
     """Clústeres por dominio; dentro, páginas de origen.
 
     Banda alta con ``consenso_min_proveedores`` o más proveedores (config ``face``), o con una
-    página ``bloque == "cara"`` legible (no bloqueada) y con score vacío o ≥ ``cara_min``; baja si no.
+    página ``bloque == "cara"`` legible (no bloqueada) con score ≥ ``cara_min``; "media" si la cara
+    legible no trae score; baja si no. Un match sin ``bloque`` cuenta como "similares".
     El ``bloque`` del clúster es el mejor de sus páginas: sitios > cara > similares > entidad.
     """
     t = thresholds(cfg)
@@ -302,7 +313,7 @@ def consensus(matches: Iterable[Match], cfg: dict[str, Any] | None = None) -> li
         c["paginas"].append({
             "source_page": e["url"], "score": e["score"], "banda_score": band(e["score"], cfg),
             "score_origen": max(raws) if raws else None,
-            "bloque": min((m.get("bloque") or "sitios" for m in ms), key=_rank),
+            "bloque": min((m.get("bloque") or "similares" for m in ms), key=_rank),
             "bloqueado": all(bool(m.get("bloqueado")) for m in ms),
             "n_matches": len(ms),
             "miniaturas": sorted({m["thumbnail_url"] for m in ms if m.get("thumbnail_url")}),
@@ -316,12 +327,15 @@ def consensus(matches: Iterable[Match], cfg: dict[str, Any] | None = None) -> li
         c["proveedores"] = sorted(c["proveedores"])
         pgs = c["paginas"]
         cara_ok = any(p["bloque"] == "cara" and not p["bloqueado"]
-                      and (p["score_origen"] is None or p["score_origen"] >= cara_min) for p in pgs)
-        c["banda"] = "alta" if len(c["proveedores"]) >= minimo or cara_ok else "baja"
+                      and p["score_origen"] is not None and p["score_origen"] >= cara_min for p in pgs)
+        cara_sin_score = any(p["bloque"] == "cara" and not p["bloqueado"] and p["score_origen"] is None
+                             for p in pgs)
+        c["banda"] = ("alta" if len(c["proveedores"]) >= minimo or cara_ok
+                      else "media" if cara_sin_score else "baja")
         c["bloque"] = min((p["bloque"] for p in pgs), key=_rank)
         pgs.sort(key=lambda p: p["score"], reverse=True)
         res.append(c)
-    res.sort(key=lambda c: (_rank(c["bloque"]), c["banda"] != "alta", -c["score"]))
+    res.sort(key=lambda c: (_rank(c["bloque"]), ("alta", "media", "baja").index(c["banda"]), -c["score"]))
     return res
 
 
@@ -356,7 +370,7 @@ def parse_yandex(raw_text: str) -> list[Match]:
         thumb = (s.get("thumb") or {}).get("url") or ""
         if thumb.startswith("//"):
             thumb = "https:" + thumb
-        out.append(Match(provider="yandex", match_url=(s.get("originalImage") or {}).get("url") or "",
+        out.append(Match(provider="yandex", bloque="sitios", match_url=(s.get("originalImage") or {}).get("url") or "",
                          source_page=page, thumbnail_url=thumb, score=None,
                          title=s.get("title") or ""))
     return out
@@ -447,7 +461,7 @@ def parse_tineye(raw_text: str) -> list[Match]:
             page = bl.get("backlink") or ""
             if not page:
                 continue
-            out.append(Match(provider="tineye", match_url=bl.get("url") or "", source_page=page,
+            out.append(Match(provider="tineye", bloque="sitios", match_url=bl.get("url") or "", source_page=page,
                              thumbnail_url=mt.get("image_url") or "", score=mt.get("score"),
                              title=bl.get("image_name") or mt.get("domain") or ""))
     return out
@@ -512,7 +526,7 @@ def parse_bing(raw_text: str) -> list[Match]:
             for v in (act.get("data") or {}).get("value") or []:
                 page = v.get("hostPageUrl") or ""
                 if page:
-                    out.append(Match(provider="bing", match_url=v.get("contentUrl") or "",
+                    out.append(Match(provider="bing", bloque="sitios", match_url=v.get("contentUrl") or "",
                                      source_page=page, thumbnail_url=v.get("thumbnailUrl") or "",
                                      score=None, title=v.get("name") or ""))
     return out
@@ -580,6 +594,12 @@ def search(crop: bytes, full: bytes, names: Iterable[str],
     """Ejecuta los proveedores pedidos. Nunca lanza: cada fallo es un ``skipped`` con motivo."""
     cobertura: dict[str, dict[str, Any]] = {}
     matches: list[Match] = []
+    # ``python -m osint.face`` ejecuta este fichero como ``__main__`` y los proveedores importan
+    # ``osint.face``: son dos módulos con dos clases ``Skipped`` distintas. Se atrapan las dos,
+    # tal como las publica sys.modules, en vez de comparar nombres de clase.
+    skipped_cls: tuple[type[BaseException], ...] = tuple({c for mod in ("osint.face", "__main__")
+                         if isinstance(c := getattr(sys.modules.get(mod), "Skipped", None), type)}
+                        | {Skipped})
     for name in names:
         p = PROVIDERS.get(name)
         if p is None:
@@ -587,7 +607,7 @@ def search(crop: bytes, full: bytes, names: Iterable[str],
             continue
         try:
             got = p.search(crop, full)
-        except Skipped as e:
+        except skipped_cls as e:
             cobertura[name] = {"estado": "skipped", "motivo": str(e)}
             continue
         except Exception as e:  # noqa: BLE001 - un proveedor nunca tumba el job
@@ -598,7 +618,9 @@ def search(crop: bytes, full: bytes, names: Iterable[str],
             m.setdefault("retrieved_at", now_iso())
         matches.extend(got)
         cobertura[name] = {"estado": "used", "coincidencias": len(got)}
-    skipped = any(c["estado"] == "skipped" for c in cobertura.values())
+        if got and any(m.get("bloqueado") for m in got):
+            cobertura[name]["motivo"] = "sin sesión: orígenes bloqueados"
+    skipped = any(c["estado"] == "skipped" or c.get("motivo") for c in cobertura.values())
     return {"estado": "partial" if skipped else "ok", "cobertura": cobertura,
             "clusters": consensus(matches, cfg)}
 
@@ -646,6 +668,7 @@ def main(argv: list[str] | None = None) -> int:
         res.update({"estado": "ok", "cobertura": {}, "clusters": []})
     res["busqueda_inversa_manual"] = manual_links(args.imagen)
     res.update(face_pivot.stage(res, args))
+    Path(args.out).mkdir(parents=True, exist_ok=True)
     informe = Path(args.out) / "informe.json"
     informe.write_text(json.dumps(res, ensure_ascii=False, indent=2), encoding="utf-8")
     res["informe"] = str(informe)
@@ -659,13 +682,11 @@ def coverage_table(cobertura: dict[str, dict[str, Any]], estado: str) -> str:
     w = max(len("proveedor"), *(len(n) for n in cobertura))
     rows = [f"{'proveedor':<{w}}  {'estado':<7}  detalle", f"{'-' * w}  -------  -------"]
     for n, c in cobertura.items():
-        det = c.get("motivo") or f"{c.get('coincidencias', 0)} coincidencias"
+        det = (f"{c['coincidencias']} coincidencias, {c['motivo']}" if c["estado"] == "used" and c.get("motivo")
+               else c.get("motivo") or f"{c.get('coincidencias', 0)} coincidencias")
         rows.append(f"{n:<{w}}  {c['estado']:<7}  {det}")
     rows.append(f"job: {estado}")
     return "\n".join(rows)
 
 if __name__ == "__main__":
-    # con ``python -m`` este fichero es ``__main__``: se reentra por ``osint.face`` para que
-    # ``Skipped`` y ``PROVIDERS`` sean los mismos objetos que ven los proveedores importados
-    from osint.face import main as _main  # noqa: PLW0406
-    raise SystemExit(_main())
+    raise SystemExit(main())

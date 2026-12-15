@@ -81,10 +81,63 @@ def test_pimeyes_sin_navegador_skipped(aislado, monkeypatch):
         face.pimeyes(b"x", b"x")
 
 
-def test_pimeyes_sin_sesion_skipped(aislado, monkeypatch):
+def _navegador_simulado(monkeypatch, paginas):
+    """_drive falso: devuelve (html, url) según las cookies recibidas; anota cada llamada."""
     monkeypatch.setattr(face_pimeyes, "_import_playwright", lambda: object())
-    with pytest.raises(face.Skipped, match="sin sesión"):
-        face.pimeyes(b"x", b"x")
+    llamadas: list[bool] = []
+
+    def drive(crop, cookies, faces_url):
+        llamadas.append(bool(cookies))
+        return paginas(bool(cookies))
+    monkeypatch.setattr(face_pimeyes, "_drive", drive)
+    return llamadas
+
+
+URL = "https://pimeyes.com/en/search/abc?faces=tok"
+
+
+def test_pimeyes_sin_cookies_busca_y_bloquea_todo(aislado, monkeypatch):
+    llamadas = _navegador_simulado(monkeypatch, lambda ck: (pagina(4, origen=True), URL))
+    ms = face.pimeyes(b"r", b"")
+    assert llamadas == [False]
+    assert len(ms) == 4 and all(m["bloqueado"] is True and m["source_page"] == URL for m in ms)
+    res = face.search(b"r2", b"", ["pimeyes"])
+    assert res["estado"] == "partial"
+    assert res["cobertura"]["pimeyes"] == {"estado": "used", "coincidencias": 4,
+                                           "motivo": "sin sesión: orígenes bloqueados"}
+
+
+def test_pimeyes_cookie_caducada_degrada_a_sin_sesion(aislado, monkeypatch):
+    (aislado / "sesion.json").write_text('[{"name": "a", "value": "b"}]')
+    muro = '<html><form><input type="password"></form>Please log in</html>'
+    llamadas = _navegador_simulado(
+        monkeypatch, lambda ck: (muro, BASEURL) if ck else (pagina(3, origen=True), URL))
+    ms = face.pimeyes(b"r", b"")
+    assert llamadas == [True, False]
+    assert len(ms) == 3 and all(m["bloqueado"] for m in ms)
+    _, meta = face_pimeyes.raw_paths(b"r")
+    assert json.loads(meta.read_text())["sesion"] is False
+
+
+def test_pimeyes_muro_de_login_sin_resultados_es_skipped(aislado, monkeypatch):
+    _navegador_simulado(monkeypatch, lambda ck: ('<input type="password">', BASEURL))
+    with pytest.raises(face.Skipped, match="login"):
+        face.pimeyes(b"r", b"")
+
+
+def test_search_atrapa_las_dos_clases_skipped(monkeypatch):
+    import sys
+    import types
+    clone = type("Skipped", (Exception,), {})
+    fake = types.ModuleType("__main__")
+    fake.Skipped = clone
+    monkeypatch.setitem(sys.modules, "__main__", fake)
+
+    def boom(c, f):
+        raise clone("motivo de la otra clase")
+    monkeypatch.setitem(face.PROVIDERS, "x", face._FnProvider("x", boom))
+    res = face.search(b"", b"", ["x"])
+    assert res["cobertura"]["x"] == {"estado": "skipped", "motivo": "motivo de la otra clase"}
 
 
 def test_pimeyes_usa_cache_por_sha1(aislado, monkeypatch):
@@ -144,7 +197,7 @@ def test_cara_bajo_cara_min_no_aporta_nombre():
 def test_consenso_cara_sube_a_alta_y_ordena_tras_sitios():
     cara = {"provider": "pimeyes", "bloque": "cara", "source_page": "https://a.example/x",
             "score": 85.0, "thumbnail_url": "https://t/1.jpg"}
-    sitio = {"provider": "yandex", "source_page": "https://b.example/y", "score": None}
+    sitio = {"provider": "yandex", "bloque": "sitios", "source_page": "https://b.example/y", "score": None}
     bloq = {"provider": "pimeyes", "bloque": "cara", "bloqueado": True,
             "source_page": BASEURL, "thumbnail_url": "https://t/2.jpg"}
     cl = face.consensus([cara, sitio, bloq])
@@ -153,3 +206,35 @@ def test_consenso_cara_sube_a_alta_y_ordena_tras_sitios():
     assert by["b.example"]["banda"] == "baja" and by["b.example"]["bloque"] == "sitios"
     assert by["pimeyes.com"]["banda"] == "baja"
     assert cl[0]["dominio"] == "b.example"
+
+
+def test_match_sin_bloque_cae_en_similares():
+    cl = face.consensus([{"provider": "x", "source_page": "https://z.example/1", "score": 0.9}])
+    assert cl[0]["bloque"] == "similares" and cl[0]["paginas"][0]["bloque"] == "similares"
+
+
+def test_cara_sin_score_no_es_alta():
+    cl = face.consensus([{"provider": "pimeyes", "bloque": "cara", "source_page": "https://z.example/1",
+                          "score": None}])
+    assert cl[0]["banda"] == "media"
+    bajo = face.consensus([{"provider": "pimeyes", "bloque": "cara", "source_page": "https://z.example/1",
+                            "score": 50}])
+    assert bajo[0]["banda"] == "baja"
+
+
+def test_proveedores_de_duplicados_emiten_sitios():
+    from osint.face import parse_tineye
+    ms = parse_tineye('{"matches":[{"score":1,"image_url":"https://t/x.jpg","backlinks":'
+                      '[{"backlink":"https://a.example/p","url":"https://a.example/i.jpg"}]}]}')
+    assert ms[0]["bloque"] == "sitios"
+
+
+def test_dhash_9x8_no_sufre_con_desenfoque():
+    import cv2
+    import numpy as np
+    rng = np.random.default_rng(1)
+    img = cv2.GaussianBlur(rng.integers(0, 255, (128, 128), dtype=np.uint8), (0, 0), 3)
+    borroso = cv2.GaussianBlur(img, (0, 0), 6)
+    enc = lambda a: cv2.imencode(".png", a)[1].tobytes()
+    d = face.hamming(face.dhash(enc(img)), face.dhash(enc(borroso)))
+    assert d <= 16 and face.dhash(b"no imagen") is None

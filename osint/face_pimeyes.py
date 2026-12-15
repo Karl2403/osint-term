@@ -1,12 +1,14 @@
 """Proveedor PimEyes: conducción con navegador headless y parseo puro.
 
-Dos caminos distintos, no mezclados:
+Dos caminos distintos, no mezclados (NO VERIFICADO contra el sitio real: ver docs/face.md):
 
 - Navegador (este módulo): Playwright síncrono en un hilo, chromium 1440x900, un solo UA.
   Necesita ``pip install -e .[face-browser] && playwright install chromium`` y una sesión
-  guardada con ``--pimeyes-login`` (cookies en ``datos/pimeyes_sesion.json``, nunca en git).
-  Cuenta gratuita: N coincidencias con miniatura pero ``bloqueado=True`` (sin dominio ni URL de
-  origen). Cuenta con el desbloqueo de pago: dominio y URL de origen.
+  opcionalmente una sesión guardada con ``--pimeyes-login`` (cookies en
+  ``datos/pimeyes_sesion.json``, nunca en git). Sin cookies, o con cuenta gratuita, o con la cookie
+  caducada (muro de login → se degrada a sin sesión): N coincidencias con miniatura pero
+  ``bloqueado=True`` y ``source_page`` = URL de resultados. Cuenta con el desbloqueo de pago:
+  dominio y URL de origen. ``Skipped`` solo sin resultados ni formulario (captcha, muro de login).
 - API oficial (``PIMEYES_KEY``): no implementada. El esquema no es público y este repo no lo
   documenta; ``PIMEYES_KEY`` no altera el camino del navegador (ver docs/decisiones/0002).
 
@@ -40,13 +42,16 @@ from .face import Match, Skipped
 BASE = "https://pimeyes.com"
 SEARCH_URL = BASE + "/en/search"
 SESSION_FILE = Path("datos/pimeyes_sesion.json")
+PROFILE_DIR = Path("datos/pimeyes_perfil")     # contexto persistente de login y captura
+CAPTURE_WAIT_S = 300
 BUDGET_S = 60
 LOGIN_WAIT_S = 600
 VIEWPORT = {"width": 1440, "height": 900}
 MSG_NAV = "sin navegador: pip install -e .[face-browser] && playwright install chromium"
-MSG_SESION = "sin sesión de PimEyes (osint --pimeyes-login)"
+MSG_LOGIN = "muro de login (pimeyes)"
 MSG_CAPTCHA = "captcha o bloqueo (pimeyes)"
 _URL_MARK = re.compile(r"<!--\s*osint:url=(\S+)\s*-->")
+_LOGIN_WALL = re.compile(r"type=[\"']password[\"']|log ?in to continue|sign ?in to continue|please (log|sign) ?in", re.IGNORECASE)
 _CAPTCHA = re.compile(r"cf-challenge|challenge-platform|cf-turnstile|just a moment|captcha", re.IGNORECASE)
 _LIMITE = re.compile(r"daily (search )?limit|search limit|limit(e)? diario", re.IGNORECASE)
 _PCT = re.compile(r"(\d{1,3}(?:[.,]\d+)?)\s*%")
@@ -154,7 +159,7 @@ def _card_of(img: _Node, thumbs: set[int]) -> _Node:
     return card
 
 
-def parse_pimeyes(raw_html: str) -> list[Match]:
+def parse_pimeyes(raw_html: str, *, sin_sesion: bool = False) -> list[Match]:
     """Matches de la página de resultados de PimEyes. Función pura: sin red ni navegador.
 
     Una tarjeta por miniatura https (fuera de cabecera/pie, sin logos ni iconos). De cada tarjeta:
@@ -162,6 +167,7 @@ def parse_pimeyes(raw_html: str) -> list[Match]:
     "Unlock access" en la página (paywall), ``bloqueado=True`` y ``source_page`` es la URL de
     resultados (``<!-- osint:url=… -->`` del volcado, canonical/og:url, o /en/search).
     ``score`` solo si la tarjeta lo trae en un nodo de puntuación; ``angulo`` solo si lo etiqueta.
+    ``sin_sesion=True`` fuerza ``bloqueado=True`` en todas (la búsqueda se hizo sin cookies).
     HTML vacío, captcha o sin miniaturas: ``[]``.
     """
     if not raw_html or not raw_html.strip():
@@ -190,7 +196,7 @@ def parse_pimeyes(raw_html: str) -> list[Match]:
         link = next((a for a in card.walk() if a.tag == "a"
                      and a.attrs.get("href", "").startswith("https://")
                      and not _is_pimeyes(a.attrs["href"])), None)
-        bloqueado = paywall or link is None
+        bloqueado = paywall or sin_sesion or link is None
         score = next((float(m.group(1).replace(",", ".")) for n in card.walk()
                       if _SCORE_ATTR.search(n.label()) or n.attrs.get("data-score")
                       for m in [_PCT.search(n.all_text()) or re.search(r"(\d+(?:\.\d+)?)", n.attrs.get("data-score", ""))]
@@ -312,58 +318,76 @@ def _run_in_thread(fn: Any, *a: Any) -> Any:
         ex.shutdown(wait=False, cancel_futures=True)
 
 
+def _buscar(crop: bytes, cookies: list[dict[str, Any]] | None, faces_url: str) -> tuple[str, str]:
+    try:
+        return _run_in_thread(_drive, crop, cookies, faces_url)
+    except Skipped:
+        raise
+    except Exception as e:
+        if "Executable doesn't exist" in str(e) or "playwright install" in str(e):
+            raise Skipped(MSG_NAV) from None
+        if type(e).__name__ == "TimeoutError":
+            raise Skipped(f"tiempo agotado ({BUDGET_S} s) en pimeyes") from None
+        raise
+
+
 def pimeyes(crop_bytes: bytes, full_bytes: bytes) -> list[Match]:
     """Búsqueda facial en PimEyes. Caché por sha1 → token ``faces`` → subida, en ese orden.
 
-    Skipped: sin playwright, sin sesión guardada, captcha/bloqueo, límite diario, tiempo agotado.
-    Paywall no es Skipped: devuelve los matches con ``bloqueado=True``.
+    Sin cookies se busca igual y todo queda ``bloqueado=True``; una cookie caducada (muro de login
+    sin resultados) degrada a ese mismo camino. ``Skipped`` solo sin playwright, o si no hay ni
+    resultados ni formulario (captcha, muro de login, límite diario, tiempo agotado).
     """
     raw, meta = raw_paths(crop_bytes)
     info = _meta(meta)
     cookies = load_cookies()
     if raw.is_file() and (info.get("sesion") or not cookies):
-        return parse_pimeyes(raw.read_text(encoding="utf-8", errors="replace"))
+        return parse_pimeyes(raw.read_text(encoding="utf-8", errors="replace"),
+                             sin_sesion=not info.get("sesion"))
     try:
         _import_playwright()
     except ImportError:
         raise Skipped(MSG_NAV) from None
-    if not cookies:
-        raise Skipped(MSG_SESION)
-    try:
-        html, url = _run_in_thread(_drive, crop_bytes, cookies, info.get("faces_url", ""))
-    except Skipped:
-        raise
-    except Exception as e:
-        name = type(e).__name__
-        if "Executable doesn't exist" in str(e) or "playwright install" in str(e):
-            raise Skipped(MSG_NAV) from None
-        if name == "TimeoutError":
-            raise Skipped(f"tiempo agotado ({BUDGET_S} s) en pimeyes") from None
-        raise
-    _write_raw(crop_bytes, html, url, True)
-    out = parse_pimeyes(f"<!-- osint:url={url} -->\n{html}")
-    if not out:
-        if _CAPTCHA.search(html[:60000]):
-            raise Skipped(MSG_CAPTCHA)
-        if _LIMITE.search(html[:60000]):
-            raise Skipped("límite diario de búsquedas gratis (pimeyes)")
+    con_sesion = bool(cookies)
+    html, url = _buscar(crop_bytes, cookies, info.get("faces_url", ""))
+    out = parse_pimeyes(f"<!-- osint:url={url} -->\n{html}", sin_sesion=not con_sesion)
+    if not out and con_sesion and _LOGIN_WALL.search(html[:60000]):
+        con_sesion = False          # cookie caducada: degrada al camino sin sesión
+        html, url = _buscar(crop_bytes, None, info.get("faces_url", ""))
+        out = parse_pimeyes(f"<!-- osint:url={url} -->\n{html}", sin_sesion=True)
+    if out:
+        _write_raw(crop_bytes, html, url, con_sesion)
+        return out
+    cabeza = html[:60000]
+    if _CAPTCHA.search(cabeza):
+        raise Skipped(MSG_CAPTCHA)
+    if _LOGIN_WALL.search(cabeza):
+        raise Skipped(MSG_LOGIN)
+    if _LIMITE.search(cabeza):
+        raise Skipped("límite diario de búsquedas gratis (pimeyes)")
     return out
 
 
+def _persistent(pw: Any, *, headless: bool) -> Any:
+    PROFILE_DIR.mkdir(parents=True, exist_ok=True)
+    return pw.chromium.launch_persistent_context(str(PROFILE_DIR), headless=headless,
+                                                 viewport=VIEWPORT, user_agent=face.UA)
+
+
 def login() -> int:
-    """Navegador visible: espera a que el usuario entre a mano y guarda las cookies."""
+    """Navegador visible con perfil persistente: espera a que entres a mano y guarda las cookies."""
     try:
         sync_playwright = _import_playwright()
     except ImportError:
         print(MSG_NAV, file=sys.stderr)
         return 1
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(headless=False)
+        ctx = _persistent(pw, headless=False)
         try:
-            ctx = browser.new_context(viewport=VIEWPORT, user_agent=face.UA)
-            page = ctx.new_page()
+            page = ctx.pages[0] if ctx.pages else ctx.new_page()
             page.goto(BASE + "/en", wait_until="domcontentloaded")
-            print("Entra en PimEyes en la ventana abierta; la sesión se guarda sola.", file=sys.stderr)
+            print("Entra en PimEyes en la ventana abierta (resuelve el reto si sale); "
+                  "la sesión se guarda sola.", file=sys.stderr)
             fin = time.monotonic() + LOGIN_WAIT_S
             while time.monotonic() < fin:
                 try:
@@ -380,7 +404,72 @@ def login() -> int:
             print("no se detectó sesión antes de agotar el tiempo", file=sys.stderr)
             return 1
         finally:
-            browser.close()
+            ctx.close()
+
+
+def capture_browser(img: Path, out: Path) -> int:
+    """Captura dentro del navegador visible, con el perfil y las cookies de ``--pimeyes-login``.
+
+    Sube la imagen (reintenta hasta que el formulario esté usable: la primera vez hay que
+    resolver el reto de Cloudflare a mano) y vuelca el HTML cuando la rejilla tiene ≥ 1 tarjeta.
+    """
+    try:
+        sync_playwright = _import_playwright()
+    except ImportError:
+        print(MSG_NAV, file=sys.stderr)
+        return 1
+    crop = img.read_bytes()
+    with sync_playwright() as pw:
+        ctx = _persistent(pw, headless=False)
+        try:
+            ck = load_cookies()
+            if ck:
+                ctx.add_cookies(ck)
+            page = ctx.pages[0] if ctx.pages else ctx.new_page()
+            page.goto(BASE + "/en", wait_until="domcontentloaded")
+            subida = False
+            fin = time.monotonic() + CAPTURE_WAIT_S
+            while time.monotonic() < fin:
+                if not subida:
+                    try:
+                        _accept_terms(page)
+                        page.set_input_files("input[type=file]", {"name": "recorte.jpg",
+                                             "mimeType": "image/jpeg", "buffer": crop}, timeout=2000)
+                        subida = True
+                    except Exception:  # noqa: BLE001, S110 - reto o formulario aún sin cargar
+                        pass
+                elif "faces=" in page.url:
+                    html = page.content()
+                    if parse_pimeyes(html):
+                        out.parent.mkdir(parents=True, exist_ok=True)
+                        out.write_text(f"<!-- osint:url={page.url} -->\n{html}", encoding="utf-8")
+                        _write_raw(crop, html, page.url, bool(ck))
+                        print(f"crudo en {out}", file=sys.stderr)
+                        return 0
+                time.sleep(2)
+            print("la rejilla no llegó a tener tarjetas antes de agotar el tiempo", file=sys.stderr)
+            return 1
+        finally:
+            ctx.close()
+
+
+def capture_api(img: Path, out: Path) -> int:
+    """Vuelca la respuesta cruda de la API oficial. Necesita PIMEYES_KEY y PIMEYES_API_URL (tu contrato).
+
+    No hay esquema público: la autenticación es ``Authorization: Bearer`` y la subida multipart
+    ``image``; ajústalo si tu contrato dice otra cosa. Solo guarda el cuerpo, no lo interpreta.
+    """
+    import httpx
+    key, url = face.env_key("PIMEYES_KEY"), face.env_key("PIMEYES_API_URL")
+    if not url:
+        print("PIMEYES_KEY presente pero falta PIMEYES_API_URL: no se puede volcar la API", file=sys.stderr)
+        return 1
+    r = httpx.post(url, headers={"Authorization": f"Bearer {key}"}, timeout=60,
+                   files={"image": ("recorte.jpg", img.read_bytes(), "image/jpeg")})
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(r.text, encoding="utf-8")
+    print(f"api http {r.status_code}: respuesta en {out}", file=sys.stderr)
+    return 0 if r.is_success else 1
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -398,17 +487,11 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if not a.capture:
         ap.error("pide --capture, --parse o --login")
-    crop = Path(a.capture).read_bytes()
-    try:
-        ms = pimeyes(crop, crop)
-    except Skipped as e:
-        print(f"skipped: {e}", file=sys.stderr)
-        return 1
-    raw, _ = raw_paths(crop)
-    Path(a.out).parent.mkdir(parents=True, exist_ok=True)
-    Path(a.out).write_text(raw.read_text(encoding="utf-8"), encoding="utf-8")
-    print(f"{len(ms)} coincidencias; crudo en {a.out}", file=sys.stderr)
-    return 0
+    img = Path(a.capture)
+    rc = capture_browser(img, Path(a.out))
+    if face.env_key("PIMEYES_KEY"):
+        rc = capture_api(img, Path(a.out).with_name("raw_pimeyes_api.json")) or rc
+    return rc
 
 
 if __name__ == "__main__":

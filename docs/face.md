@@ -24,15 +24,22 @@
     pedidos por `--providers`, quedan `skipped` / "proveedor no disponible".
 - [ ] **Etapa 3 — proveedores con clave/navegador: solo PimEyes hecho** (facecheck y lenso siguen
   como hueco "sin cliente implementado").
+  - **NO VERIFICADO CONTRA EL SITIO REAL.** Hasta que exista `fixtures/raw_pimeyes.html`, el parser
+    y los pasos del navegador son suposiciones; los tests de fixture se saltan.
   - **PimEyes (`osint/face_pimeyes.py`, extra `pip install -e .[face-browser] && playwright install chromium`).**
     Playwright síncrono en un hilo propio, chromium 1440×900, un solo UA, 60 s de reloj por
     búsqueda, una búsqueda por recorte y ejecución. Navegador cerrado en `finally`.
-  - **Sesión (obligatoria):** `osint --pimeyes-login` (o `python -m osint.face --pimeyes-login`)
-    abre el navegador visible, esperas a entrar a mano y guarda las cookies en
-    `datos/pimeyes_sesion.json` (ignorado por git, permisos 600). Sin ese fichero:
-    `skipped` / "sin sesión de PimEyes". Sin playwright: `skipped` / "sin navegador: …".
+  - **Sesión (opcional):** `osint --pimeyes-login` abre el navegador visible con un perfil
+    persistente (`datos/pimeyes_perfil/`), esperas a entrar a mano y guarda las cookies en
+    `datos/pimeyes_sesion.json` (ignorado por git, permisos 600). **Sin cookies se busca igual**:
+    todos los `Match` salen con `bloqueado=True` y `source_page` = URL de resultados. Una cookie
+    caducada (muro de login sin resultados) degrada a ese camino. `Skipped` solo si no hay ni
+    resultados ni formulario: captcha, muro de login, límite diario, tiempo agotado, o sin
+    playwright ("sin navegador: …") salvo que exista el crudo en caché. En `search()` un proveedor con
+    coincidencias bloqueadas cuenta como `used` con motivo "sin sesión: orígenes bloqueados" y el
+    job queda `partial`.
   - **Qué necesita pago y qué no:**
-    | | cuenta gratuita | cuenta con desbloqueo de pago |
+    | | sin cookies / cuenta gratuita | cuenta con desbloqueo de pago |
     |---|---|---|
     | nº de coincidencias y miniaturas | sí | sí |
     | dominio y URL de origen | **no** (`bloqueado=True`, `source_page` = URL de resultados) | sí |
@@ -56,6 +63,22 @@
     Un nombre apoyado solo por caras queda `candidata`, nunca `afirmada`.
   - **Informe:** sección `parecidos`, subapartado "Misma cara (PimEyes)" con recuento, miniaturas
     (como enlaces: el informe no carga recursos externos) y, si hay bloqueo, enlace de resultados.
+  - **Bloques:** `pimeyes` emite siempre `bloque="cara"`; yandex, tineye y las PagesIncluding de
+    bing emiten `"sitios"` (son duplicados); un `Match` sin `bloque` cae en `"similares"`. Una cara
+    solo sube a banda `alta` con score ≥ `cara_min`; cara legible sin score → `media`.
+  - **`--capture`:** `python -m osint.face_pimeyes --capture <imagen>` (o con `PIMEYES_KEY` +
+    `PIMEYES_API_URL`, vuelca además `fixtures/raw_pimeyes_api.json`; la autenticación Bearer es
+    una suposición). Va dentro del navegador visible, con el perfil y las cookies de
+    `--pimeyes-login`, y espera a que la rejilla tenga ≥ 1 tarjeta antes de volcar
+    `fixtures/raw_pimeyes.html`. **La primera captura necesita resolver a mano el reto de
+    Cloudflare una vez.** Sin httpx para la web.
+  - **Miniatura borrosa vs nítida:** sin captura no se sabe si el `src` es el mismo (el desenfoque
+    sería CSS). Está sin comprobar. Queda `face.dhash` (9×8) listo y probado contra desenfoque
+    sintético, pero no se aplica a las bloqueadas hasta confirmar el `src` con el fixture.
+  - **Vía normal de CLI:** `osint --face <imagen> --providers pimeyes` (no `python -m osint.face`,
+    que carga `face.py` como `__main__` y duplica `Skipped`; `search()` atrapa ambas clases).
+  - **Sin navegador:** solo hay resultados si existe el crudo en `datos/raw/pimeyes_<sha1>.html`;
+    sin navegador ni crudo no hay nada que mostrar y queda `skipped`.
   - **Estado del parser:** `parse_pimeyes` es heurístico (tarjetas = miniaturas https; origen =
     enlace externo en la tarjeta). No hay `fixtures/raw_pimeyes.html` todavía: los tests contra
     captura real se saltan hasta ejecutar `python -m osint.face_pimeyes --capture

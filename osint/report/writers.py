@@ -167,3 +167,25 @@ class Reporter:
     def close(self) -> None:
         if not self.jsonl.closed:
             self.jsonl.close()
+
+
+def purge_out(out_dir: Path | str, keep: int, protect: Path | None = None) -> list[Path]:
+    """Borra los jobs más antiguos de ``out_dir`` dejando ``keep``. Devuelve los borrados.
+
+    Solo toca directorios que son jobs (tienen ``results.jsonl`` o ``report.json``); ``protect``
+    (el job en curso) nunca se borra y cuenta como uno de los ``keep``.
+    """
+    import shutil
+    base = Path(out_dir)
+    if keep < 1 or not base.is_dir():
+        return []
+    jobs = [d for d in base.iterdir()
+            if d.is_dir() and ((d / "results.jsonl").exists() or (d / "report.json").exists())]
+    jobs.sort(key=lambda d: (d.stat().st_mtime, d.name), reverse=True)
+    if protect is not None and protect in jobs:
+        jobs.remove(protect)
+        jobs.insert(0, protect)
+    borrados = jobs[keep:]
+    for d in borrados:
+        shutil.rmtree(d, ignore_errors=True)
+    return borrados

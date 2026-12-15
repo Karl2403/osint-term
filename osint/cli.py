@@ -20,7 +20,7 @@ from .core.models import Entity, Sev
 from .core.ratelimit import Limiter
 from .core.registry import REGISTRY, catalogue, load_modules, select, skipped
 from .core.runner import Runner
-from .report.writers import Reporter
+from .report.writers import Reporter, purge_out
 
 _FAILED = load_modules()
 
@@ -173,6 +173,10 @@ async def execute(args) -> int:
             except Exception as exc:  # noqa: BLE001
                 console.print(f"[yellow]no se pudo exportar el grafo: {exc}[/yellow]")
 
+    if args.keep:
+        for d in purge_out(cfg["out_dir"], args.keep, protect=reporter.dir):
+            console.print(f"[dim]purgado {d}[/dim]")
+
     t = Table(title="Resumen" + (" (interrumpido)" if interrupted else ""), show_header=False)
     sev = reporter.summary()["severities"]
     t.add_row("hallazgos", f"[red]{sev['critical']} crít[/red] · [orange1]{sev['high']} altos[/orange1] · "
@@ -235,6 +239,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--no-cache", action="store_true", help="no usar la caché de respuestas")
     p.add_argument("--no-harvest", action="store_true", help="no extraer entidades de los textos")
     p.add_argument("--no-html", action="store_true")
+    p.add_argument("--keep", type=int, default=None, metavar="N",
+                   help="conserva solo los N jobs más recientes de out/ (borra los más antiguos)")
     p.add_argument("--pdf", action="store_true", help="genera también el .pdf junto al .html")
     p.add_argument("-q", "--quiet", action="store_true", help="mostrar solo hallazgos medios o superiores")
     p.add_argument("--graph", choices=["dot", "graphml", "json", "mermaid", "neo4j"])

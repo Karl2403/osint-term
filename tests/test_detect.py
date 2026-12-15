@@ -176,3 +176,45 @@ def test_cli_detect_lanza_valueerror_con_el_motivo():
     with pytest.raises(ValueError, match="no existe"):
         cli.detect("noexiste.jpg")
     assert cli.detect("600000000", phone_region="ES").type is E.PHONE
+
+
+@pytest.mark.parametrize("tipo", ["image", "doc"])
+def test_type_de_archivo_inexistente_es_error(tipo, tmp_path):
+    d = detect(str(tmp_path / "no_existe.bin"), forced=tipo)
+    assert d.entity is None and d.confianza == 0 and d.motivo.startswith("el archivo no existe")
+
+
+def test_type_image_con_archivo_existente_sigue_valiendo(tmp_path):
+    f = tmp_path / "x.jpg"
+    f.write_bytes(b"\xff\xd8\xff")
+    d = detect(str(f), forced="image")
+    assert d.entity is not None and d.entity.type is E.IMAGE and d.confianza == 100
+
+
+@pytest.mark.parametrize("entrada", ["mailto:malo", "mailto:a@", "MAILTO:", "mailto:@x.com"])
+def test_mailto_invalido_da_error_explicito(entrada):
+    d = detect(entrada)
+    assert d.entity is None and d.confianza == 0
+    assert d.motivo.startswith("correo no válido tras mailto:")
+
+
+def test_mailto_con_parametros_se_limpia():
+    d = detect("mailto:ana@ejemplo.com?subject=hola")
+    assert d.entity is not None and d.entity.type is E.EMAIL and d.entity.value == "ana@ejemplo.com"
+
+
+@pytest.mark.parametrize("entrada,valor,conf,motivo", [
+    ("example.com/mi ruta/x", "https://example.com/mi ruta/x", 75, "host con ruta y sin esquema"),
+    ("example.com/ruta uno", "https://example.com/ruta uno", 75, "host con ruta y sin esquema"),
+    ("example.com ruta", "https://example.com/ruta", 55, "host seguido de ruta separada por espacio"),
+])
+def test_host_con_ruta_y_espacio_es_url_no_persona(entrada, valor, conf, motivo):
+    d = detect(entrada)
+    assert d.entity is not None and d.entity.type is E.URL
+    assert (d.entity.value, d.confianza, d.motivo) == (valor, conf, motivo)
+    assert d.necesita_confirmacion == (conf < CONFIRMAR_BAJO)
+
+
+def test_dos_palabras_sin_host_siguen_siendo_persona():
+    assert detect("Ana María").entity.type is E.PERSON
+    assert detect("Juan Pérez García").entity.type is E.PERSON

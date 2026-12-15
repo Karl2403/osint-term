@@ -109,3 +109,12 @@ Decisiones reversibles tomadas:
   registrado.
 - Lockfiles regenerados con `pip-compile --python 3.11` (ADR 0006) tras comprobar que el generado con 3.14 no era el suelo de la matriz. `lock-dev` incluye ahora los extras `pdf` y `face-browser`: sin ellos faltaba `playwright` y fallaban 3 tests y 4 comprobaciones de `mypy` fuera del venv local.
 - `Handler` en `core/registry.py` pasa de `Awaitable` a `Coroutine` (el contrato sigue siendo un handler `async`); `asyncio.run` lo exige y `mypy` lo detectaba en 3.11-3.13.
+
+## Fase 0 — correcciones de `detect` tras la revisión (reversibles, decididas)
+
+- `-t image` / `-t doc` validan que el archivo exista; si no, error «el archivo no existe».
+- `mailto:` se limpia al principio (también `?subject=…`); si el correo no valida, «correo no válido tras mailto:».
+- Host + ruta con espacios es URL antes que persona. `example.com ruta` (sin `/`) se interpreta como
+  `https://example.com/ruta` con confianza 55 (< 60: pide confirmación con TTY). Decisión mía; si
+  prefieres que sea error, se cambia en una línea.
+- Resultado local: 261 pasan, 2 saltados, 1 excluido; `ruff` y `mypy` en verde.

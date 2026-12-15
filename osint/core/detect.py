@@ -128,6 +128,11 @@ def _forced(v: str, forced: str) -> Detection:
     if forced not in TYPE_NAMES:
         return _err(f"tipo desconocido: {forced}")
     t, meta = TYPE_NAMES[forced], {}
+    if t in (E.IMAGE, E.DOC):
+        p = Path(v).expanduser()
+        if not p.is_file():
+            return _err(f"el archivo no existe: {v}")
+        v = str(p.resolve())
     if t in (E.IP, E.DOMAIN):
         host, port = _split_ip_port(v) if t is E.IP else (v, None)
         if t is E.DOMAIN and (m := _HOST_PORT.match(v)) and (port := _port(m.group(2))):
@@ -177,6 +182,11 @@ def detect(value: str, forced: str | None = None, *, phone_region: str | None = 
 
 
 def _heuristic(v: str, region: str | None) -> Detection:
+    if v.lower().startswith("mailto:"):
+        correo = v[7:].split("?", 1)[0].strip()
+        if (ent := Entity.maybe(E.EMAIL, correo)) is None:
+            return _err(f"correo no válido tras mailto: {correo!r}")
+        return Detection(ent, 95, "prefijo mailto:")
     has_scheme = bool(_SCHEME.match(v))
     # 1. una ruta que existe gana a todo
     if not has_scheme:
@@ -224,9 +234,8 @@ def _heuristic(v: str, region: str | None) -> Detection:
             return Detection(Entity(E.CIDR, v), 95, "notación CIDR")
         except ValueError:
             pass
-    mailto = v.lower().startswith("mailto:")
-    if (mailto or ("@" in v and not v.startswith("@"))) and (ent := Entity.maybe(E.EMAIL, v)) is not None:
-        return Detection(ent, 95, "prefijo mailto:" if mailto else "formato de correo")
+    if "@" in v and not v.startswith("@") and (ent := Entity.maybe(E.EMAIL, v)) is not None:
+        return Detection(ent, 95, "formato de correo")
     if (ph := _phone(v, region)) is not None:
         return ph
     if "/" in v and Entity.maybe(E.DOMAIN, host_first.split(":")[0]):
@@ -239,6 +248,12 @@ def _heuristic(v: str, region: str | None) -> Detection:
     # 5. personas y alias
     toks = v.split()
     if len(toks) >= 2:
+        if Entity.maybe(E.DOMAIN, toks[0].split("/", 1)[0].split(":")[0]) and "." in toks[0]:
+            ruta = "/".join(t.strip("/") for t in toks[1:])
+            if "/" in toks[0]:
+                return Detection(Entity(E.URL, v), 75, "host con ruta y sin esquema")
+            return Detection(Entity(E.URL, f"{toks[0]}/{ruta}"), 55,
+                             "host seguido de ruta separada por espacio")
         if sum(1 for t in toks if _WORD.match(t)) >= 2 and all(_TOKEN.match(t) for t in toks):
             return Detection(Entity(E.PERSON, v), 75 if len(toks) >= 3 else 65,
                              f"{len(toks)} palabras alfabéticas")

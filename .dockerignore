@@ -1,0 +1,13 @@
+.venv
+.git
+out
+salida
+datos
+.env
+keys.yaml
+config.yaml
+**/__pycache__
+.osint-cache
+.mypy_cache
+.ruff_cache
+.pytest_cache

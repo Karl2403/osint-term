@@ -1,0 +1,19 @@
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.8.6
+    hooks:
+      - id: ruff
+  - repo: local
+    hooks:
+      - id: mypy
+        name: mypy osint
+        entry: python -m mypy osint
+        language: system
+        pass_filenames: false
+        types: [python]
+      - id: pytest
+        name: pytest (sin red)
+        entry: python -m pytest -q -x
+        language: system
+        pass_filenames: false
+        stages: [pre-push]

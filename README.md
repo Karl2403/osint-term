@@ -86,3 +86,11 @@ Todo funciona sin claves. Rellena `keys.yaml` (o variables de entorno como
 ## Pruebas
 
     python -m pytest -q tests
+
+## Opciones de entrada
+
+- `--type <tipo>` fija el tipo y gana siempre a la detección automática. La detección devuelve
+  confianza y motivo; con confianza < 60 pide confirmación si hay TTY y, sin TTY, decide y lo avisa.
+- `--phone-region ES` para teléfonos sin prefijo internacional.
+- `--keep N` conserva solo los N jobs más recientes de `out/`.
+- Dependencias fijadas en `requirements/lock*.txt`; claves de ejemplo en `.env.example`.

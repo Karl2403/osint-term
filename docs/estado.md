@@ -1,6 +1,6 @@
 # Estado y plan — osint-term
 
-Fecha: 2026-12-15. Lectura previa a la fase 0. **Sin código escrito; espera tu visto bueno a este fichero.**
+Fecha: 2026-12-15. **Fase 0 implementada en la rama `fase-0-higiene`; pendiente de tu confirmación de cierre.**
 
 ## Lo que he entendido
 
@@ -79,3 +79,30 @@ comandos de verificación en verde; cobertura global ≥ 51 %.
 
 Sin cambios respecto al encargo, salvo lo dicho arriba (fase 5). Las detallaré en este fichero al
 cerrar la anterior.
+
+## Fase 0 — registro de lo hecho y de lo decidido dentro de la fase
+
+Correcciones del visto bueno aplicadas:
+1. **`www.`**: tests antes del cambio (`tests/test_www.py`, 4 en rojo antes). `Entity.value` y
+   `meta["host_original"]` conservan `www.`; `Entity.key` usa el host sin `www.`; `base_domain` e
+   `in_scope` normalizan; `default_source` usa el host original. DEMO: la prueba de determinismo
+   (dos generaciones, bytes idénticos) sigue en verde. `test_normalize` de `test_smoke.py` cambió a
+   propósito (contrato nuevo, no una relajación).
+2. **`CERT`/`SOCIAL`**: `SOCIAL` activo; `CERT` se queda fuera de `TYPE_NAMES` con caducidad al
+   cierre de la fase 7 (ADR 0005).
+3. **PimEyes**: `reason` de los 2 `skip` apunta a la tarea de captura; `media.faces` lleva
+   `experimental=True` (campo opcional nuevo en `@module`, por defecto `False`; el contrato no
+   cambia), el catálogo lo marca y el informe y los hallazgos avisan. Un test falla cuando aparezca
+   `fixtures/raw_pimeyes.html` para obligar a quitar la marca tras verificar el parser.
+
+Decisiones reversibles tomadas:
+- Numeración de ADR: 0003 y 0004 quedan reservados (alcance facial y `collapse`); esta fase usa
+  0005 (tipos) y 0006 (dependencias).
+- `username.enumerate`: «verificado» = el sitio declara `present`/`absent` o la respuesta es JSON
+  que nombra al usuario. Si no, confianza 40, `debil: true`, severidad `info`, **con `source`**.
+- `detect`: solo los **archivos** existentes ganan a todo; un directorio con nombre de dominio no
+  reclama el valor. Un archivo existente de tipo no soportado no reclama el valor.
+- `ASabc` es error por la regla `AS` en mayúsculas + minúsculas; `Ashley` sigue siendo username.
+- `pytest`: `-rs` por defecto (saltados con motivo) y `-m 'not network'`; marcador `network`
+  registrado.
+- Lockfiles generados con Python 3.14 (ADR 0006); CI y Docker **sin ejecutar** aquí.

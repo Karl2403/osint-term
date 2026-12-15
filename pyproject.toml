@@ -14,7 +14,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8.0", "ruff", "mypy", "coverage", "pip-audit", "types-PyYAML", "types-networkx"]
+dev = ["pytest>=8.0", "ruff", "mypy", "coverage", "pip-audit", "types-PyYAML", "types-networkx", "pip-tools"]
 email = ["holehe>=1.61"]
 # PDF: Chromium headless vía Playwright (usa el chromium del sistema); alternativas: weasyprint, wkhtmltopdf
 pdf = ["playwright>=1.40"]

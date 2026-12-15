@@ -1,7 +1,19 @@
-# osint-term
+<div align="center">
 
-Framework OSINT de terminal con interfaz guiada en español. Práctica de ciberseguridad:
-úsalo solo contra objetivos propios, públicos o con autorización expresa.
+# 🔎 osint-term
+
+**Framework OSINT de terminal con interfaz guiada en español.**
+Pasivo por defecto · funciona sin claves · informes autocontenidos con procedencia por hallazgo.
+
+[![CI](https://github.com/Karl2403/osint-term/actions/workflows/ci.yml/badge.svg)](https://github.com/Karl2403/osint-term/actions/workflows/ci.yml)
+![Python](https://img.shields.io/badge/python-3.11%20|%203.12%20|%203.13-blue)
+![Módulos](https://img.shields.io/badge/módulos-44-informational)
+
+[Instalación](#instalación) · [Uso](#uso) · [Objetivos](#objetivos-admitidos) · [Perfiles](#perfiles) · [Módulos](#módulos-44) · [Informes](#informes) · [Docker](#docker)
+
+</div>
+
+> Práctica de ciberseguridad: úsalo solo contra objetivos propios, públicos o con autorización expresa.
 
 ## Instalación
 
@@ -85,7 +97,19 @@ Todo funciona sin claves. Rellena `keys.yaml` (o variables de entorno como
 
 ## Pruebas
 
-    python -m pytest -q tests
+    ruff check . && mypy osint && python -m pytest -q
+
+Los tests no usan red: los fixtures van en `fixtures/` y se inyectan por un cliente HTTP falso.
+Los saltados se listan con su motivo (`-rs`); los que necesitan red real llevan
+`@pytest.mark.network` y se excluyen por defecto (`pytest -m network`).
+
+## Docker
+
+    docker build -t osint-term .
+    docker run --rm osint-term --version
+    docker run --rm -v "$PWD/out:/home/osint/out" osint-term ejemplo.com
+
+Imagen multi-stage, usuario no-root (uid 10001) y dependencias fijadas desde `requirements/lock.txt`.
 
 ## Opciones de entrada
 

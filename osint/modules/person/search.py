@@ -104,6 +104,7 @@ async def run(ent: Entity, http, cfg) -> list[Result]:
         engines["BOE/BORME"] = f"https://www.google.com/search?q={quote_plus(term + ' site:boe.es')}"
         engines["Documentos"] = f"https://www.google.com/search?q={quote_plus(term + ' filetype:pdf')}"
     for name, url in engines.items():
-        out.append(result(M, "person", ent, f"Buscar en {name}", source=consulta, source_kind="url",
-                          data={"enlace": url, "consulta": consulta}, confidence=50))
+        fuente = vacia or consulta   # la consulta que respondió 200, no la que cayó con 429
+        out.append(result(M, "person", ent, f"Buscar en {name}", source=fuente, source_kind="url",
+                          data={"enlace": url, "consulta": fuente}, confidence=50))
     return out

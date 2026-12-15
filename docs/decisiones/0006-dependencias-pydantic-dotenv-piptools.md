@@ -11,9 +11,8 @@ ahora; las otras dos entran en la fase que las usa.
 | `pydantic>=2` | 2 | runtime | Validación en la frontera del contrato de datos: `Finding` rechaza un hallazgo sin `source_url`/`retrieved_at` y un `source_kind` incoherente, y el esquema lleva `schema_version`. Las dataclasses no validan. | `dataclasses` + validadores a mano: más código y sin esquema JSON exportable |
 
 **Consecuencias.**
-- Los lockfiles se han generado con Python 3.14 (el único intérprete disponible donde se escribió);
-  la matriz de CI 3.11-3.13 instala desde ellos y fallará si algún pin exige 3.14. Si ocurre, se
-  regenera con 3.11 como intérprete de referencia.
+- Los lockfiles se generan con Python 3.11 (el suelo de la matriz 3.11-3.13); verificados con `ruff`, `mypy` y `pytest` en 3.11, 3.12 y 3.13.
 - `pip-audit` sigue en `dev`; correr `pip-audit -r requirements/lock.txt` al regenerar.
 - Regenerar: `pip-compile --strip-extras -o requirements/lock.txt pyproject.toml` y
-  `pip-compile --strip-extras --extra dev --extra face --extra email -o requirements/lock-dev.txt pyproject.toml`.
+  `pip-compile --strip-extras --extra dev --extra face --extra email --extra pdf --extra face-browser -o requirements/lock-dev.txt pyproject.toml`
+  (con un intérprete 3.11).

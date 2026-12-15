@@ -11,7 +11,7 @@ Fecha: 2026-12-15. **Fase 0 implementada en la rama `fase-0-higiene`; pendiente 
 - Contrato de módulo: `@module(name, category, targets, ...)` + handler async → `list[Result]`.
 - Procedencia ya implementada (`default_source`, `coverage[].sin_fuente`), informe autocontenido y
   determinista, módulo de caras (`face.py`, `face_pivot.py`, `face_pimeyes.py`) con consenso.
-- Medido hoy: **149 tests en verde, 2 saltados; cobertura de `osint/` = 51 %** (no el 36 % de la
+- Medido hoy: **249 tests en verde, 2 saltados, 1 excluido (`network`); cobertura de `osint/` = 51 %** (no el 36 % de la
   auditoría: el código de caras y el informe han subido el número). `tui.py` 0 %, `cli.py` 40 %.
   Esa cifra es el suelo de la regla 4 («global nunca por debajo de la actual»).
 - 42 módulos registrados; las 10 claves vacías hacen que sus módulos queden `skipped`.
@@ -44,7 +44,9 @@ Fecha: 2026-12-15. **Fase 0 implementada en la rama `fase-0-higiene`; pendiente 
 8. **Ritmo:** fase a fase con tu confirmación al cerrar cada una; dentro de una fase decido lo
    reversible y lo anoto aquí.
 
-## Tests saltados (2)
+## Tests saltados (2) y excluidos (1)
+
+El excluido por `-m 'not network'` es `tests/test_wayback.py::test_wayback_latencia_collapse` (mide el CDX real de Wayback; decisión 2).
 
 Los dos son de `tests/test_face_pimeyes.py`: `test_parse_pimeyes_extrae_caras` y
 `test_parse_pimeyes_sin_sesion_marca_bloqueado`. Se saltan con `skipif` porque falta
@@ -105,4 +107,5 @@ Decisiones reversibles tomadas:
 - `ASabc` es error por la regla `AS` en mayúsculas + minúsculas; `Ashley` sigue siendo username.
 - `pytest`: `-rs` por defecto (saltados con motivo) y `-m 'not network'`; marcador `network`
   registrado.
-- Lockfiles generados con Python 3.14 (ADR 0006); CI y Docker **sin ejecutar** aquí.
+- Lockfiles regenerados con `pip-compile --python 3.11` (ADR 0006) tras comprobar que el generado con 3.14 no era el suelo de la matriz. `lock-dev` incluye ahora los extras `pdf` y `face-browser`: sin ellos faltaba `playwright` y fallaban 3 tests y 4 comprobaciones de `mypy` fuera del venv local.
+- `Handler` en `core/registry.py` pasa de `Awaitable` a `Coroutine` (el contrato sigue siendo un handler `async`); `asyncio.run` lo exige y `mypy` lo detectaba en 3.11-3.13.

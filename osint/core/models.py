@@ -149,6 +149,7 @@ class Result:
     severity: Sev = Sev.INFO
     confidence: int = 60
     source: str | None = None
+    source_kind: str = ""       # url | local | derived (vacío: se infiere del esquema de source)
     note: str = ""              # explicación en lenguaje llano (opcional)
     id: str = field(default_factory=lambda: uuid.uuid4().hex[:12])
     ts: float = field(default_factory=time.time)

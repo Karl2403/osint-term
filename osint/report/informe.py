@@ -194,12 +194,37 @@ def _entity(e: dict) -> dict[str, Any]:
 
 
 _SKIP_RX = re.compile(r"^skipped(?:\s+([\w.\-]+))?\s*:\s*(.*)$", re.IGNORECASE | re.DOTALL)
-_HTTP_RX = re.compile(r"^(?:https?://|file:///)\S+$", re.IGNORECASE)
+_HTTP_RX = re.compile(r"^https?://\S+$", re.IGNORECASE)
+
+
+SOURCE_KINDS = ("url", "local", "derived")
+_LOCAL_RX = re.compile(r"^(?:local://[\w.\-]+|file:///\S+)$", re.IGNORECASE)
+
+
+def classify_source(r: dict) -> tuple[str, str] | None:
+    """(source_kind, source_url) si el hallazgo tiene fuente válida y retrieved_at, o None.
+
+    url: http(s) externo. local: local://<módulo> o file:// del archivo analizado.
+    derived: ``finding:<id>`` del hallazgo origen (se valida aparte, ver build_data).
+    retrieved_at (ts) es obligatorio en los tres.
+    """
+    if (_num(r.get("ts")) or 0) <= 0:
+        return None
+    src = str(r.get("source") or "").strip()
+    kind = str(r.get("source_kind") or "")
+    if kind and kind not in SOURCE_KINDS:
+        return None
+    if kind == "derived" or (not kind and src.startswith("finding:")):
+        return ("derived", src) if re.fullmatch(r"finding:\S+", src) else None
+    if _HTTP_RX.match(src) and kind in ("", "url"):
+        return "url", src
+    if _LOCAL_RX.match(src) and kind in ("", "local"):
+        return "local", src
+    return None
 
 
 def has_source(r: dict) -> bool:
-    """Regla dura: hallazgo válido = source_url http(s) (o file:// del archivo analizado) y retrieved_at."""
-    return bool(_HTTP_RX.match(str(r.get("source") or "").strip())) and (_num(r.get("ts")) or 0) > 0
+    return classify_source(r) is not None
 
 
 def retrieved_at(ts: Any) -> str:
@@ -238,6 +263,9 @@ def build_data(job_dir: Path, job: dict[str, Any]) -> dict[str, Any]:
         return cov.setdefault(mod, {"module": mod, "results": 0, "errors": 0, "sin_fuente": 0,
                                     "section": section_of(mod), "motivos": [], "skip": None})
 
+    base_ids = {str(r.get("id")) for r in rows
+                if not _skip_info(r) and r.get("kind") != "error"
+                and (c0 := classify_source(r)) and c0[0] != "derived"}
     for r in rows:
         mod = str(r.get("module", ""))
         sk = _skip_info(r)
@@ -250,7 +278,10 @@ def build_data(job_dir: Path, job: dict[str, Any]) -> dict[str, Any]:
             c["errors"] += 1
             c["motivos"].append(str(r.get("title", "")) + (f" — {r['note']}" if r.get("note") else ""))
             continue
-        if not has_source(r):  # sin source_url y retrieved_at no entra al informe
+        cls = classify_source(r)
+        if cls and cls[0] == "derived" and cls[1].removeprefix("finding:") not in base_ids:
+            cls = None  # el origen no existe o no es un hallazgo válido
+        if cls is None:  # sin source_kind/source_url y retrieved_at no entra al informe
             cov_row(mod)["sin_fuente"] += 1
             continue
         cov_row(mod)["results"] += 1
@@ -267,7 +298,7 @@ def build_data(job_dir: Path, job: dict[str, Any]) -> dict[str, Any]:
             "category": str(r.get("category", "")), "kind": str(r.get("kind", "data")),
             "title": str(r.get("title", "")), "entity": ent["key"],
             "severity": str(r.get("severity", "info")), "confidence": int(r.get("confidence") or 0),
-            "source": r.get("source") or "", "source_url": str(r["source"]).strip(),
+            "source": r.get("source") or "", "source_url": cls[1], "source_kind": cls[0],
             "retrieved_at": retrieved_at(r.get("ts")), "note": r.get("note") or "",
             "explanation": r.get("explanation") or "", "data": r.get("data") or {},
             "ts": float(r.get("ts") or 0), "section": section_of(mod),

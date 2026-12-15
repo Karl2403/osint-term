@@ -181,6 +181,11 @@ function safeHref(u) {
   catch (e) { return null; }
 }
 function safeImg(u) { return /^data:image\/(jpeg|png|gif|webp);base64,[A-Za-z0-9+\/=]+$/.test(String(u)) ? String(u) : null; }
+function kindLink(f) {
+  var k = f.source_kind || 'url', badge = chip(k, k === 'url' ? 'sev-low' : '');
+  if (k === 'url') return el('span', null, [badge, ' ', extLink(f.source)]);
+  return el('span', null, [badge, ' ', el('span', {'class': 'v'}, f.source_url || f.source)]);
+}
 function extLink(u, text) {
   var h = safeHref(u);
   if (!h) return el('span', {'class': 'v'}, String(u || ''));
@@ -246,7 +251,7 @@ function findingRow(f, opts) {
   r.appendChild(el('div', null, [el('span', {'class': 'muted'}, (e.type || 'entidad') + ': '), val(e.value, e.type)]));
   if (f.explanation) r.appendChild(el('p', {'class': 'muted'}, f.explanation));
   if (f.note) r.appendChild(el('p', null, f.note));
-  if (f.source) r.appendChild(el('div', null, [el('span', {'class': 'muted'}, 'Fuente: '), extLink(f.source), el('span', {'class': 'muted'}, ' · obtenido ' + (f.retrieved_at || '?')), ' ', el('button', {type: 'button', 'class': 'copy', 'aria-label': 'Copiar fuente'}, 'Copiar')]));
+  if (f.source) r.appendChild(el('div', null, [el('span', {'class': 'muted'}, 'Fuente: '), kindLink(f), el('span', {'class': 'muted'}, ' · obtenido ' + (f.retrieved_at || '?')), ' ', el('button', {type: 'button', 'class': 'copy', 'aria-label': 'Copiar fuente'}, 'Copiar')]));
   var cp = r.querySelector('div > button.copy:last-child');
   if (f.source && cp) cp.addEventListener('click', function () { copyText(String(f.source), cp); });
   var keys = f.data && typeof f.data === 'object' ? Object.keys(f.data) : [];
@@ -505,7 +510,7 @@ var R = {
     t.appendChild(el('thead', null, el('tr', null, ['ID', 'Sev.', 'Conf.', 'Proveedor', 'Hallazgo', 'Entidad', 'Fuente'].map(function (h) { return el('th', {scope: 'col'}, h); }))));
     var tb = el('tbody');
     REAL.slice().sort(bySev).forEach(function (f) {
-      tb.appendChild(el('tr', {'class': 'row s-item', 'data-conf': f.confidence, 'data-prov': f.provider}, [el('td', null, el('span', {'class': 'v'}, f.id)), el('td', null, chip(SEV_ES[f.severity] || f.severity, 'sev-' + f.severity)), el('td', null, String(f.confidence)), el('td', null, f.provider), el('td', null, [f.title, Object.keys(f.data || {}).length ? el('details', null, [el('summary', null, 'datos'), el('pre', null, JSON.stringify(f.data, null, 2))]) : null]), el('td', null, val((ENT[f.entity] || {}).value || f.entity)), el('td', null, f.source ? [extLink(f.source), el('div', {'class': 'muted'}, f.retrieved_at || '')] : '–')]));
+      tb.appendChild(el('tr', {'class': 'row s-item', 'data-conf': f.confidence, 'data-prov': f.provider}, [el('td', null, el('span', {'class': 'v'}, f.id)), el('td', null, chip(SEV_ES[f.severity] || f.severity, 'sev-' + f.severity)), el('td', null, String(f.confidence)), el('td', null, f.provider), el('td', null, [f.title, Object.keys(f.data || {}).length ? el('details', null, [el('summary', null, 'datos'), el('pre', null, JSON.stringify(f.data, null, 2))]) : null]), el('td', null, val((ENT[f.entity] || {}).value || f.entity)), el('td', null, f.source ? [kindLink(f), el('div', {'class': 'muted'}, f.retrieved_at || '')] : '–')]));
     });
     t.appendChild(tb); b.appendChild(t);
   },

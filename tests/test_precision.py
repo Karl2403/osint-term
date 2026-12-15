@@ -138,11 +138,53 @@ def test_default_source() -> None:
     from osint.core.models import E, Entity
     from osint.core.runner import default_source
     img = Entity(E.IMAGE, str(Path(__file__).resolve().parent.parent / "fixtures" / "retrato_publico.jpg"))
-    assert (default_source("media.exif", img) or "").startswith("file:///")
-    assert default_source("web.headers", Entity(E.DOMAIN, "example.com")) == "https://example.com/"
-    assert default_source("dns.records", Entity(E.DOMAIN, "example.com")) is None   # sin URL: no se inventa
-    assert default_source("email.validate", Entity(E.EMAIL, "a@example.com")) is None
+    src, kind = default_source("media.exif", img) or ("", "")
+    assert src.startswith("file:///") and kind == "local"
+    assert default_source("web.headers", Entity(E.DOMAIN, "example.com")) == ("https://example.com/", "url")
+    assert default_source("dns.records", Entity(E.DOMAIN, "example.com")) == ("local://dns.records", "local")
+    assert default_source("email.validate", Entity(E.EMAIL, "a@example.com")) == ("local://email.validate", "local")
+    assert default_source("ip.geo", Entity(E.IP, "8.8.8.8")) == ("local://ip.geo", "local")
+    assert default_source("email.gravatar", Entity(E.EMAIL, "a@example.com"))[1] == "url"  # type: ignore[index]
+    assert default_source("email.holehe", Entity(E.EMAIL, "a@example.com")) is None   # sin URL: no se inventa
     assert default_source("media.exif", Entity(E.IMAGE, "/no/existe.jpg")) is None
+
+
+def test_dns_local_sale_en_el_informe_y_no_cuenta_como_descartado(tmp_path: Path) -> None:
+    row = _row("d1", "dns.records", title="A: 93.184.216.34", source="local://dns.records")
+    row["source_kind"] = "local"
+    data = _build(tmp_path, [row, _row("x", "email.holehe", source=None)])
+    f = next(f for f in data["findings"] if f["id"] == "d1")
+    assert f["source_kind"] == "local" and f["source_url"] == "local://dns.records" and f["retrieved_at"]
+    cov = {c["module"]: c for c in data["coverage"]}
+    assert cov["dns.records"]["sin_fuente"] == 0 and cov["dns.records"]["results"] == 1
+    assert data["job"]["sin_fuente"] == 1   # solo el que no tiene ni kind ni url
+
+
+def test_local_sin_retrieved_at_se_descarta(tmp_path: Path) -> None:
+    row = _row("d1", "dns.records", source="local://dns.records", ts=0)
+    row["source_kind"] = "local"
+    assert _build(tmp_path, [row])["findings"] == []
+
+
+def test_kind_incoherente_con_la_fuente_se_descarta(tmp_path: Path) -> None:
+    a = _row("a", "web.headers", source="https://example.com/")
+    a["source_kind"] = "local"
+    b = _row("b", "dns.records", source="local://dns.records")
+    b["source_kind"] = "url"
+    c = _row("c", "x.y", source="local://../../etc")
+    assert _build(tmp_path, [a, b, c])["findings"] == []
+
+
+def test_derived_apunta_a_hallazgo_existente(tmp_path: Path) -> None:
+    base = _row("base", "email.validate", source="local://email.validate")
+    ok = _row("d1", "email.score", source="finding:base")
+    ok["source_kind"] = "derived"
+    huerfano = _row("d2", "email.score", source="finding:nope")
+    huerfano["source_kind"] = "derived"
+    data = _build(tmp_path, [base, ok, huerfano])
+    got = {f["id"]: f["source_kind"] for f in data["findings"]}
+    assert got == {"base": "local", "d1": "derived"}
+    assert data["job"]["sin_fuente"] == 1
 
 
 def test_source_file_valida_y_javascript_no(tmp_path: Path) -> None:

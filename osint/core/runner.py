@@ -29,18 +29,30 @@ DEGRADED = re.compile(r"no disponible|sin respuesta|no respondió|límite|cuota|
                       r"CDX|sin MX|puerto 25", re.IGNORECASE)
 
 
-def default_source(module: str, ent: Entity) -> str | None:
-    """Recurso que el módulo leyó realmente, si el módulo no declaró ``source``.
+# Módulos cuyo resultado lo produce el propio análisis, sin consultar un recurso externo concreto.
+LOCAL_MODULES = ("dns.records", "email.validate", "ip.geo", "phone.info")
+# Módulos sin source propio que consultan siempre el mismo servicio público.
+SERVICE_SOURCES = {"email.gravatar": "https://gravatar.com/", "email.xposedornot": "https://xposedornot.com/",
+                   "hash.lookup": "https://hashlookup.circl.lu/"}
 
-    Archivo local (imagen/doc) → file://; URL objetivo → la propia URL; módulos web.* sobre un
-    dominio/IP → https://host/. El resto (DNS, validaciones locales) no tiene URL: None.
+
+def default_source(module: str, ent: Entity) -> tuple[str, str] | None:
+    """(source, source_kind) por defecto cuando el módulo no declaró ``source``, o None.
+
+    Archivo local (imagen/doc) → file:// (local); URL objetivo → la propia URL (url); web.* sobre
+    dominio/IP → https://host/ (url); servicios fijos → su URL (url); análisis propio (DNS, MX,
+    validación, geo de IP) → local://<módulo> (local). Lo demás no tiene fuente y no entra al informe.
     """
+    if module in LOCAL_MODULES:
+        return f"local://{module}", "local"
     if ent.type in (E.IMAGE, E.DOC):
-        return Path(ent.value).resolve().as_uri() if Path(ent.value).exists() else None
+        return (Path(ent.value).resolve().as_uri(), "local") if Path(ent.value).exists() else None
     if ent.type is E.URL:
-        return ent.value
+        return ent.value, "url"
+    if module in SERVICE_SOURCES:
+        return SERVICE_SOURCES[module], "url"
     if ent.type in (E.DOMAIN, E.IP) and module.startswith("web."):
-        return f"https://{ent.value}/"
+        return f"https://{ent.value}/", "url"
     return None
 
 
@@ -136,8 +148,8 @@ class Runner:
                                              timeout=self.module_timeout)
                 got = [r for r in (out or []) if isinstance(r, Result)]
                 for r in got:
-                    if not r.source:
-                        r.source = default_source(mod.id, ent)
+                    if not r.source and (ds := default_source(mod.id, ent)):
+                        r.source, r.source_kind = ds
                 return got
             except TimeoutError:
                 return [result(mod.id, mod.category, ent,

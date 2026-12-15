@@ -283,3 +283,42 @@ def test_hueco_facial_con_key_sigue_skipped_sin_red(sin_keys, monkeypatch, name,
     assert res["cobertura"][name] == {"estado": "skipped",
                                       "motivo": "reconocimiento facial: sin cliente implementado"}
     assert res["estado"] == "partial"
+
+
+# ── yandex: subida intermitente ─────────────────────────────────────────
+_UP = '{"cnt":"x","blocks":[{"name":{},"params":{"cbirId":"1/abc"}}]}'
+
+
+def test_find_cbir_id_en_cualquier_ruta():
+    assert face.find_cbir_id(_UP) == "1/abc"
+    assert face.find_cbir_id('{"data":{"nested":[{"cbir_id":"9/z"}]}}') == "9/z"
+    assert face.find_cbir_id("<html>cbirId: \"7/q\"</html>") == "7/q"
+    assert face.find_cbir_id('{"blocks":[]}') is None
+    assert face.find_cbir_id("") is None
+
+
+def test_yandex_reintenta_la_subida(monkeypatch, tmp_path):
+    monkeypatch.setattr(face, "RAW_DIR", tmp_path)
+    monkeypatch.setattr(face.time, "sleep", lambda s: None)
+    respuestas = iter([(200, '{"blocks":[]}'), (200, _UP),
+                       (200, RAW_YANDEX.read_text(encoding="utf-8"))])
+    monkeypatch.setattr(face, "fetch", lambda url, **kw: next(respuestas))
+    assert face.yandex(b"c", b"f")  # segundo intento da cbirId y devuelve matches
+
+
+def test_yandex_sin_cbir_id_vuelca_cuerpo_y_declara_codigo(monkeypatch, tmp_path):
+    monkeypatch.setattr(face, "RAW_DIR", tmp_path)
+    monkeypatch.setattr(face.time, "sleep", lambda s: None)
+    monkeypatch.setattr(face, "fetch", lambda url, **kw: (200, '{"blocks":[],"x":"cuerpo-raro"}'))
+    with pytest.raises(face.Skipped) as e:
+        face.yandex(b"c", b"f")
+    assert "sin cbirId" in str(e.value) and "http 200" in str(e.value)
+    dumps = list(tmp_path.glob("yandex_subida_fallo_200_*.txt"))
+    assert len(dumps) == 1 and "cuerpo-raro" in dumps[0].read_text()
+
+
+def test_yandex_bloqueo_http_se_declara(monkeypatch):
+    monkeypatch.setattr(face, "fetch", lambda url, **kw: (403, "Forbidden"))
+    with pytest.raises(face.Skipped) as e:
+        face.yandex(b"c", b"f")
+    assert str(e.value) == "captcha o bloqueo (http 403)"   # sin reintento

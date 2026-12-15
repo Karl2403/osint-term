@@ -194,7 +194,7 @@ def check_fetch(status: int, text: str) -> None:
     if status == 0:
         raise Skipped(f"red: {text}")
     if looks_like_captcha(status, text):
-        raise Skipped("captcha")
+        raise Skipped(f"captcha o bloqueo (http {status})")
     if status >= 400:
         raise Skipped(f"http {status}")
 
@@ -338,20 +338,60 @@ def parse_yandex(raw_text: str) -> list[Match]:
     return out
 
 
+def find_cbir_id(text: str) -> str | None:
+    """cbirId del JSON de subida, esté donde esté (Yandex ha movido el bloque antes)."""
+    try:
+        node: Any = json.loads(text)
+    except ValueError:
+        m = re.search(r'"?cbir_?[iI]d"?\s*[:=]\s*"([^"]+)"', text)
+        return m.group(1) if m else None
+    stack = [node]
+    while stack:
+        cur = stack.pop()
+        if isinstance(cur, dict):
+            v = cur.get("cbirId") or cur.get("cbir_id")
+            if isinstance(v, str) and v:
+                return v
+            stack.extend(cur.values())
+        elif isinstance(cur, list):
+            stack.extend(cur)
+    return None
+
+
+def _dump_fallo(status: int, text: str) -> Path | None:
+    """Guarda el cuerpo que no se pudo interpretar (el crudo normal se pisa en cada petición)."""
+    d = RAW_DIR / f"yandex_subida_fallo_{status}_{time.strftime('%Y%m%d-%H%M%S')}.txt"
+    try:
+        d.parent.mkdir(parents=True, exist_ok=True)
+        d.write_text(text, encoding="utf-8")
+    except OSError:
+        return None
+    return d
+
+
 def yandex(crop_bytes: bytes, full_bytes: bytes) -> list[Match]:
     """POST a Yandex con el recorte, guarda el crudo en datos/raw/ y devuelve parse_yandex(crudo).
 
     Dos pasos, como su web: el POST (rpt/format en la URL) devuelve un cbirId en JSON;
     el GET con cbir_page=sites devuelve el HTML de resultados, que es lo que se parsea.
+    La subida falla de forma intermitente: se reintenta una vez y, si sigue sin cbirId, el cuerpo
+    se vuelca a datos/raw/yandex_subida_fallo_* y el motivo lleva el código HTTP.
     """
     req = json.dumps({"blocks": [{"block": "b-page_type_search-by-image__link"}]})
-    status, text = fetch(f"{YANDEX_URL}?{urlencode({'rpt': 'imageview', 'format': 'json', 'request': req})}",
-                         files={"upfile": ("blob", crop_bytes, "image/jpeg")})
-    check_fetch(status, text)
-    try:
-        cbir_id = json.loads(text)["blocks"][0]["params"]["cbirId"]
-    except (ValueError, KeyError, IndexError, TypeError):
-        raise Skipped("respuesta de subida sin cbirId") from None
+    up = f"{YANDEX_URL}?{urlencode({'rpt': 'imageview', 'format': 'json', 'request': req})}"
+    cbir_id = None
+    for intento in range(2):
+        status, text = fetch(up, files={"upfile": ("blob", crop_bytes, "image/jpeg")})
+        check_fetch(status, text)
+        cbir_id = find_cbir_id(text)
+        if cbir_id:
+            break
+        if intento == 0:
+            time.sleep(2.0)
+    if not cbir_id:
+        f = _dump_fallo(status, text)
+        raise Skipped(f"subida sin cbirId (http {status}, {len(text)} bytes"
+                      + (f", cuerpo en {f}" if f else "") + ")")
     status, text = fetch(f"{YANDEX_URL}?{urlencode({'rpt': 'imageview', 'cbir_id': cbir_id, 'cbir_page': 'sites'})}")
     try:
         YANDEX_FIXTURE.parent.mkdir(parents=True, exist_ok=True)

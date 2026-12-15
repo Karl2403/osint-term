@@ -208,7 +208,10 @@ def print_catalogue() -> None:
             if m.requires_keys:
                 ok = all(k in have for k in m.requires_keys)
                 mode += f" · {'[green]' if ok else '[dim]'}clave {'+'.join(m.requires_keys)}{'[/green]' if ok else '[/dim]'}"
-            t.add_row(m.id, ",".join(x.value for x in m.targets), mode, m.description)
+            if m.experimental:
+                mode += " · [yellow]experimental[/yellow]"
+            t.add_row(m.id, ",".join(x.value for x in m.targets), mode,
+                      m.description + (f" [yellow]({m.experimental_motivo})[/yellow]" if m.experimental else ""))
         console.print(t)
     console.print(f"\n[dim]{len(REGISTRY)} módulos. Los activos solo corren con -p full o --active.[/dim]")
 

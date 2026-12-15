@@ -9,6 +9,8 @@ from ...core.models import E, Entity, Result, Sev, result
 from ...core.registry import module
 
 M = "media.faces"
+NO_VALIDADO = ("EXPERIMENTAL: el parser de PimEyes no está validado contra el sitio real; "
+               "trata el recuento y las miniaturas como indicios sin contrastar.")
 
 
 def _pipeline(path: str, depth: int, budget: int, cfg: dict | None = None) -> dict:
@@ -35,7 +37,8 @@ def _pipeline(path: str, depth: int, budget: int, cfg: dict | None = None) -> di
 
 @module("faces", "media", (E.IMAGE,),
         "Detecta personas, busca cada rostro en proveedores y pivota con el nombre (solo figuras públicas)",
-        max_depth=0)
+        max_depth=0, experimental=True,
+        experimental_motivo="parser de PimEyes sin verificar contra el sitio real")
 async def run(ent: Entity, http, cfg) -> list[Result]:
     try:
         res = await asyncio.to_thread(_pipeline, ent.value, int(cfg.get("face_depth", 2)),
@@ -62,12 +65,13 @@ async def run(ent: Entity, http, cfg) -> list[Result]:
         n = sum(pg.get("n_matches", 1) for _, pg in caras)
         miniaturas = sorted({t for _, pg in caras for t in pg.get("miniaturas", [])})
         bloq = [pg for _, pg in caras if pg.get("bloqueado")]
-        data: dict = {"coincidencias": n, "miniaturas": miniaturas[:60],
+        data: dict = {"experimental": True, "coincidencias": n, "miniaturas": miniaturas[:60],
                       "origenes_legibles": sum(pg.get("n_matches", 1) for _, pg in caras if not pg.get("bloqueado"))}
-        note = ""
+        note = NO_VALIDADO
         if bloq:
             data["enlace_resultados"] = bloq[0]["source_page"]
-            note = "Orígenes tras pago: PimEyes muestra la coincidencia pero no dominio ni URL sin desbloqueo."
+            note = ("Orígenes tras pago: PimEyes muestra la coincidencia pero no dominio ni URL sin "
+                    "desbloqueo. " + NO_VALIDADO)
         out.append(result(M + ".parecidos", "media", ent, f"Misma cara (PimEyes): {n} coincidencia(s)",
                           kind="finding", severity=Sev.LOW, confidence=40,
                           source=bloq[0]["source_page"] if bloq else None, data=data, note=note))
@@ -77,8 +81,8 @@ async def run(ent: Entity, http, cfg) -> list[Result]:
             out.append(result(M + ".parecidos", "media", ent, f"Misma cara en {cl['dominio']}"
                               + (f": {pg['titulos'][0][:80]}" if pg["titulos"] else ""),
                               kind="finding", severity=Sev.LOW,
-                              source=pg["source_page"], confidence=45,
-                              data={"score": pg.get("score_origen"), "angulo": ", ".join(pg.get("angulos", []))}))
+                              source=pg["source_page"], confidence=45, note=NO_VALIDADO,
+                              data={"experimental": True, "score": pg.get("score_origen"), "angulo": ", ".join(pg.get("angulos", []))}))
     for cl in res.get("clusters", [])[:25]:
         for pg in [p for p in cl["paginas"] if p.get("bloque") != "cara"][:3]:
             out.append(result(M, "media", ent,

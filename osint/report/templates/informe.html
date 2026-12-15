@@ -453,6 +453,8 @@ var R = {
     var fs = findingsOf('parecidos');
     if (!fs.length) { b.appendChild(empty()); return; }
     b.appendChild(el('h3', null, 'Misma cara (PimEyes)'));
+    if (fs.some(function (f) { return f.data && f.data.experimental; }))
+      b.appendChild(el('p', {'class': 'card warn'}, 'Experimental: el parser de PimEyes no está validado contra el sitio real. Estos resultados son indicios sin contrastar.'));
     fs.forEach(function (f) { b.appendChild(findingRow(f, {openData: true})); });
   },
   imagen: function (b) {

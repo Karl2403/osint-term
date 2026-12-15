@@ -1,0 +1,5 @@
+{
+  "permissions": {
+    "allow": ["Bash(git *)", "Bash(python *)", "Bash(pytest *)", "Bash(ruff *)", "Bash(mypy *)", "Bash(grep *)", "Bash(ls *)", "Bash(wc *)", "Bash(cat *)", "Edit", "Write"]
+  }
+}

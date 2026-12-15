@@ -156,6 +156,8 @@ def test_person_search_enlaces_llevan_la_consulta() -> None:
 
 
 def test_holehe_check_con_cliente_propio(monkeypatch: pytest.MonkeyPatch) -> None:
+    real = httpx.AsyncClient.send          # el send real, ANTES de sustituirlo
+
     async def fake_send(self: httpx.AsyncClient, request: httpx.Request, *a: Any, **kw: Any) -> httpx.Response:
         return httpx.Response(200, request=request, text="{}")
     monkeypatch.setattr(httpx.AsyncClient, "send", fake_send)       # sin red; el hook envuelve a este
@@ -165,11 +167,11 @@ def test_holehe_check_con_cliente_propio(monkeypatch: pytest.MonkeyPatch) -> Non
             await c.get(ENDPOINT)
         out.append({"name": "propio", "domain": "fakesite.example", "exists": True, "rateLimit": False})
 
-    original = httpx.AsyncClient.send
     monkeypatch.setattr(holehe, "holehe_checks", lambda: (propio,))
     res = asyncio.run(holehe.run(EMAIL, _Http(), {"keys": {}}))
     assert next(r for r in res if r.title.startswith("Registrado en propio")).source == ENDPOINT
-    assert httpx.AsyncClient.send is original                          # el parche se restaura
+    assert httpx.AsyncClient.send is fake_send and httpx.AsyncClient.send is not real   # parche retirado
+    assert holehe._DEPTH == 0 and holehe._ORIGINAL is None
 
 
 def test_holehe_stream_registra_endpoint(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -230,3 +232,54 @@ def test_person_search_anomaly_y_429_si_limitan() -> None:
     for status, body in ((429, ""), (200, "<html>anomaly</html>")):
         res = asyncio.run(search.run(Entity(E.PERSON, "Ana Ruiz"), _Search(status, body), {}))
         assert any(r.title.startswith("El buscador limitó") for r in res)
+
+
+def test_patched_send_sobrevive_a_ejecuciones_solapadas(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def fake_send(self: httpx.AsyncClient, request: httpx.Request, *a: Any, **kw: Any) -> httpx.Response:
+        return httpx.Response(200, request=request, text="{}")
+    monkeypatch.setattr(httpx.AsyncClient, "send", fake_send)
+    original = httpx.AsyncClient.send
+
+    def check(nombre: str, url: str, espera: float) -> Any:
+        async def f(email: str, client: Any, out: list) -> None:
+            async with httpx.AsyncClient() as c:
+                await asyncio.sleep(espera)
+                await c.get(url)
+            out.append({"name": nombre, "domain": nombre + ".example", "exists": True, "rateLimit": False})
+        return f
+
+    async def ambas() -> tuple[dict, dict]:
+        # A entra primero y acaba primero (no LIFO): B sigue corriendo con el parche puesto
+        a = holehe.run_holehe("ana@example.com", _Client(), (check("a", "https://a.example/ep", 0.01),))
+        b = holehe.run_holehe("ana@example.com", _Client(), (check("b", "https://b.example/ep", 0.15),))
+        return await asyncio.gather(a, b)
+
+    ra, rb = asyncio.run(ambas())
+    assert httpx.AsyncClient.send is original
+    assert holehe._DEPTH == 0 and holehe._ORIGINAL is None
+    assert ra["existe"][0]["endpoints"] == ["https://a.example/ep"]
+    assert rb["existe"][0]["endpoints"] == ["https://b.example/ep"]      # B conservó el hook tras acabar A
+
+
+class _Seq:
+    """http falso con una respuesta por llamada: [(status, body), ...]."""
+
+    def __init__(self, respuestas: list[tuple[int, str]]) -> None:
+        self.respuestas, self.calls = list(respuestas), []
+
+    async def request(self, method: str, url: str, **kw: Any) -> tuple[int, dict, str]:
+        self.calls.append((method, url))
+        st, body = self.respuestas.pop(0)
+        return st, {}, body
+
+
+def test_person_search_200_vacio_y_429_cita_la_que_respondio() -> None:
+    http = _Seq([(200, "<html>nada</html>"), (429, "")])
+    res = asyncio.run(search.run(Entity(E.PERSON, "Ana Ruiz"), http, {}))
+    primera = "https://lite.duckduckgo.com/lite/?q=%22Ana%20Ruiz%22"
+    assert [m for m, _ in http.calls] == ["GET", "POST"]
+    vacia = next(r for r in res if r.title == "Sin resultados en el buscador")
+    assert vacia.source == primera
+    enlaces = [r for r in res if r.title.startswith("Buscar en")]
+    assert enlaces and all(r.source == primera and r.data["consulta"] == primera for r in enlaces)
+    assert not any(r.title.startswith("El buscador limitó") for r in res)

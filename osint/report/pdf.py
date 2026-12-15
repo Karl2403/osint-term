@@ -10,6 +10,7 @@ import re
 import shutil
 import subprocess
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 MIN_BYTES = 10 * 1024
@@ -39,6 +40,12 @@ _FOOTER = ('<div style="font:8px sans-serif;color:#555;width:100%;padding:0 15mm
 
 
 def _chromium(src: Path, out: Path) -> str | None:
+    # la API sync de Playwright no admite un bucle asyncio activo en el hilo: se aísla en un hilo propio
+    with ThreadPoolExecutor(max_workers=1) as ex:
+        return ex.submit(_chromium_sync, src, out).result()
+
+
+def _chromium_sync(src: Path, out: Path) -> str | None:
     try:
         from playwright.sync_api import sync_playwright
     except ImportError:

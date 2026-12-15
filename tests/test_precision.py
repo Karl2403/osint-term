@@ -131,3 +131,27 @@ def test_sin_clave_skipped_con_motivo_y_sin_datos(monkeypatch) -> None:
     for name in ("bing", "google_lens", "pimeyes"):
         c = res["cobertura"][name]
         assert c["estado"] == "skipped" and c["motivo"]
+
+
+# ── fuente por defecto: solo lo que el módulo leyó de verdad ────────────
+def test_default_source() -> None:
+    from osint.core.models import E, Entity
+    from osint.core.runner import default_source
+    img = Entity(E.IMAGE, str(Path(__file__).resolve().parent.parent / "fixtures" / "retrato_publico.jpg"))
+    assert (default_source("media.exif", img) or "").startswith("file:///")
+    assert default_source("web.headers", Entity(E.DOMAIN, "example.com")) == "https://example.com/"
+    assert default_source("dns.records", Entity(E.DOMAIN, "example.com")) is None   # sin URL: no se inventa
+    assert default_source("email.validate", Entity(E.EMAIL, "a@example.com")) is None
+    assert default_source("media.exif", Entity(E.IMAGE, "/no/existe.jpg")) is None
+
+
+def test_source_file_valida_y_javascript_no(tmp_path: Path) -> None:
+    data = _build(tmp_path, [_row("f", "media.exif", source="file:///tmp/x.jpg"),
+                             _row("j", "web.headers", source="javascript:alert(1)")])
+    assert [f["id"] for f in data["findings"]] == ["f"]
+
+
+def test_media_faces_va_a_rostro() -> None:
+    assert informe.section_of("media.faces") == "rostro"
+    assert informe.section_of("face.search") == "rostro"
+    assert informe.section_of("media.exif") == "imagen"

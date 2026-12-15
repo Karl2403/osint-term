@@ -39,7 +39,7 @@ SECTIONS: list[tuple[str, str]] = [
 
 # prefijo de módulo → sección (el primero que encaje)
 _MODULE_SECTION = [
-    ("media.reverse", "inversa"), ("face", "rostro"), ("media", "imagen"),
+    ("media.reverse", "inversa"), ("media.faces", "rostro"), ("face", "rostro"), ("media", "imagen"),
     ("person", "identidad"), ("email", "email"), ("phone", "telefono"),
     ("username", "usernames"), ("company", "empresa"),
     ("dns", "dominios"), ("web", "dominios"), ("ip", "dominios"), ("asn", "dominios"),
@@ -194,11 +194,11 @@ def _entity(e: dict) -> dict[str, Any]:
 
 
 _SKIP_RX = re.compile(r"^skipped(?:\s+([\w.\-]+))?\s*:\s*(.*)$", re.IGNORECASE | re.DOTALL)
-_HTTP_RX = re.compile(r"^https?://\S+$", re.IGNORECASE)
+_HTTP_RX = re.compile(r"^(?:https?://|file:///)\S+$", re.IGNORECASE)
 
 
 def has_source(r: dict) -> bool:
-    """Regla dura: hallazgo válido = source_url http(s) y retrieved_at (ts) presentes."""
+    """Regla dura: hallazgo válido = source_url http(s) (o file:// del archivo analizado) y retrieved_at."""
     return bool(_HTTP_RX.match(str(r.get("source") or "").strip())) and (_num(r.get("ts")) or 0) > 0
 
 

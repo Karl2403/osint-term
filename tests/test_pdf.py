@@ -40,3 +40,16 @@ def test_cli_pdf_junto_al_html_mismo_slug(tmp_path: Path) -> None:
 
 def test_html_inexistente_skipped(tmp_path: Path) -> None:
     assert pdf.is_skipped(pdf.build_pdf(tmp_path / "no.html", tmp_path / "no.pdf"))
+
+
+def test_build_pdf_dentro_de_un_bucle_asyncio(tmp_path: Path) -> None:
+    import asyncio
+    assert report_main(["build", "--job", "DEMO", "--dest", str(tmp_path)]) == 0
+    html = next(tmp_path.glob("*.html"))
+
+    async def go() -> str:
+        return pdf.build_pdf(html, html.with_suffix(".pdf"))
+
+    res = asyncio.run(go())
+    assert not pdf.is_skipped(res), res
+    assert Path(res).stat().st_size > 10 * 1024

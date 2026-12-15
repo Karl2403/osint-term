@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import re
 import time
+from pathlib import Path
 from typing import Any
 
 from .extract import harvest
@@ -26,6 +27,21 @@ COHOSTED = {"ip.internetdb", "ip.shodan", "ip.censys"}
 DEGRADED = re.compile(r"no disponible|sin respuesta|no respondió|límite|cuota|tiempo agotado|"
                       r"sin conexión|sin datos|HTTP \d|Ninguna fuente|no se pudo abrir|"
                       r"CDX|sin MX|puerto 25", re.IGNORECASE)
+
+
+def default_source(module: str, ent: Entity) -> str | None:
+    """Recurso que el módulo leyó realmente, si el módulo no declaró ``source``.
+
+    Archivo local (imagen/doc) → file://; URL objetivo → la propia URL; módulos web.* sobre un
+    dominio/IP → https://host/. El resto (DNS, validaciones locales) no tiene URL: None.
+    """
+    if ent.type in (E.IMAGE, E.DOC):
+        return Path(ent.value).resolve().as_uri() if Path(ent.value).exists() else None
+    if ent.type is E.URL:
+        return ent.value
+    if ent.type in (E.DOMAIN, E.IP) and module.startswith("web."):
+        return f"https://{ent.value}/"
+    return None
 
 
 class Runner:
@@ -118,7 +134,11 @@ class Runner:
             try:
                 out = await asyncio.wait_for(mod.handler(ent, self.http, self.cfg),
                                              timeout=self.module_timeout)
-                return [r for r in (out or []) if isinstance(r, Result)]
+                got = [r for r in (out or []) if isinstance(r, Result)]
+                for r in got:
+                    if not r.source:
+                        r.source = default_source(mod.id, ent)
+                return got
             except TimeoutError:
                 return [result(mod.id, mod.category, ent,
                                f"tiempo agotado ({self.module_timeout:.0f}s)", kind="error")]

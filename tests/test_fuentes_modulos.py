@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
 
 from osint.core.models import E, Entity
@@ -152,3 +153,80 @@ def test_person_search_enlaces_llevan_la_consulta() -> None:
     assert all(r.source == consulta and r.source_kind == "url" for r in enlaces)
     assert all(r.data["enlace"].startswith("https://") for r in enlaces)
     assert [c[0] for c in http.calls] == ["GET", "POST"]          # dos intentos, vale la última
+
+
+def test_holehe_check_con_cliente_propio(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def fake_send(self: httpx.AsyncClient, request: httpx.Request, *a: Any, **kw: Any) -> httpx.Response:
+        return httpx.Response(200, request=request, text="{}")
+    monkeypatch.setattr(httpx.AsyncClient, "send", fake_send)       # sin red; el hook envuelve a este
+
+    async def propio(email: str, client: Any, out: list) -> None:
+        async with httpx.AsyncClient() as c:                          # no usa el cliente compartido
+            await c.get(ENDPOINT)
+        out.append({"name": "propio", "domain": "fakesite.example", "exists": True, "rateLimit": False})
+
+    original = httpx.AsyncClient.send
+    monkeypatch.setattr(holehe, "holehe_checks", lambda: (propio,))
+    res = asyncio.run(holehe.run(EMAIL, _Http(), {"keys": {}}))
+    assert next(r for r in res if r.title.startswith("Registrado en propio")).source == ENDPOINT
+    assert httpx.AsyncClient.send is original                          # el parche se restaura
+
+
+def test_holehe_stream_registra_endpoint(monkeypatch: pytest.MonkeyPatch) -> None:
+    class _Stream:
+        async def __aenter__(self) -> _Resp:
+            return _Resp()
+
+        async def __aexit__(self, *a: object) -> None:
+            return None
+
+    class _C(_Client):
+        def stream(self, method: str, url: str, **kw: Any) -> _Stream:
+            return _Stream()
+
+    class _H:
+        client = _C()
+
+    async def por_stream(email: str, client: Any, out: list) -> None:
+        async with client.stream("GET", ENDPOINT + "#x") as r:
+            assert r.status_code == 200
+        out.append({"name": "st", "domain": "fakesite.example", "exists": True, "rateLimit": False})
+
+    monkeypatch.setattr(holehe, "holehe_checks", lambda: (por_stream,))
+    res = asyncio.run(holehe.run(EMAIL, _H(), {"keys": {}}))
+    assert next(r for r in res if r.title.startswith("Registrado en st")).source == ENDPOINT
+
+
+def test_holehe_resumen_es_determinista(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def a(email: str, client: Any, out: list) -> None:
+        await asyncio.sleep(0.02)
+        await client.post("https://a.example/check")
+        out.append({"name": "alfa", "domain": "a.example", "exists": True, "rateLimit": False})
+
+    async def z(email: str, client: Any, out: list) -> None:
+        await client.post("https://z.example/check")
+        out.append({"name": "zeta", "domain": "z.example", "exists": True, "rateLimit": False})
+
+    monkeypatch.setattr(holehe, "holehe_checks", lambda: (a, z))
+    fuentes = set()
+    for _ in range(3):
+        res = asyncio.run(holehe.run(EMAIL, _Http(), {"keys": {}}))
+        fuentes.add(next(r for r in res if r.title.startswith("Comprobados")).source)
+    assert fuentes == {"https://z.example/check"}   # último positivo por nombre, no por orden de llegada
+
+
+def test_person_search_sin_resultados_no_dice_limitado() -> None:
+    http = _Search(200, "<html><body>nada</body></html>")
+    res = asyncio.run(search.run(Entity(E.PERSON, "Ana Ruiz"), http, {}))
+    titulos = [r.title for r in res]
+    assert "Sin resultados en el buscador" in titulos
+    assert not any(t.startswith("El buscador limitó") for t in titulos)
+    fila = next(r for r in res if r.title == "Sin resultados en el buscador")
+    assert fila.kind == "data" and fila.source == "https://lite.duckduckgo.com/lite/?q=%22Ana%20Ruiz%22"
+    assert fila.source_kind == "url"
+
+
+def test_person_search_anomaly_y_429_si_limitan() -> None:
+    for status, body in ((429, ""), (200, "<html>anomaly</html>")):
+        res = asyncio.run(search.run(Entity(E.PERSON, "Ana Ruiz"), _Search(status, body), {}))
+        assert any(r.title.startswith("El buscador limitó") for r in res)

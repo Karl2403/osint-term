@@ -22,14 +22,28 @@ El generador normaliza el job al esquema `osint-informe/1`, que va entero en un 
 | `schema`     | versión del esquema (`osint-informe/1`)                                   |
 | `job`        | id, objetivo, tipo, estado, fechas, perfil, puntuación, miniatura         |
 | `entities`   | `Entity` deduplicadas: `{key, type, value, depth, parent, source}`        |
-| `findings`   | `Result`: `{id, module, provider, category, kind, title, entity, severity, confidence, source, note, explanation, data, ts, section}` |
+| `findings`   | `Result`: `{id, module, provider, category, kind, title, entity, severity, confidence, source, source_url, source_kind, retrieved_at, note, explanation, data, ts, section}` |
 | `edges`      | `{source, target, rel, module}`; de `graph.json` o derivadas de `parent`   |
 | `images`     | `{id, label, data_uri, w, h, sha256}` (data URI JPEG, lado ≤ 1200 px, q80) |
 | `geo`        | `{lat, lon, heading, label, source}` o `null`                             |
-| `coverage`   | por módulo: resultados, errores, estado                                   |
+| `coverage`   | por módulo: `status` (ejecutado, omitido, fallido), `motivo`, resultados, errores, `sin_fuente` |
 | `sections`   | id → contador, en el orden fijo del informe                               |
 
 El JS lee solo de ese bloque. Nunca `fetch`, nunca XHR, nunca `<img src="http…">`.
+
+### Procedencia
+
+Cada hallazgo del informe lleva `source_url`, `source_kind` y `retrieved_at`.
+
+- `url`: recurso externo `http(s)` realmente consultado (la consulta del buscador, el endpoint
+  que respondió, la página encontrada).
+- `local`: producido por el propio análisis; `local://<módulo>` o el `file://` del archivo analizado.
+- `derived`: calculado desde otro hallazgo; `source_url` es `finding:<id>` y el origen debe existir.
+
+`retrieved_at` (de `ts`) es obligatorio en los tres. Sin `source_url` válida, o con un
+`source_kind` que no case con ella, el hallazgo no entra al informe: se cuenta en
+`coverage[].sin_fuente` del módulo. No se rellena con la home del servicio. Las filas `error` y
+`skipped` no son hallazgos: van a Cobertura con su motivo.
 
 ### Esqueleto
 

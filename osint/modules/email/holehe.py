@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import contextvars
 import importlib
 import inspect
 import logging
@@ -9,6 +11,8 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote, urlsplit, urlunsplit
+
+import httpx
 
 from ...core.models import E, Entity, Result, Sev, result
 from ...core.registry import module
@@ -49,12 +53,15 @@ def holehe_checks() -> tuple[Callable[..., Any], ...]:
     return tuple(fns)
 
 
-_HTTP_VERBS = {"get", "post", "head", "put", "patch", "delete", "options", "request"}
+_HTTP_VERBS = {"get", "post", "head", "put", "patch", "delete", "options", "request", "stream", "send"}
 _IGNORED_HOSTS = ("duckduckgo.com",)
+_CURRENT: contextvars.ContextVar[list[str] | None] = contextvars.ContextVar("holehe_urls", default=None)
 
 
 def endpoint_of(url: Any) -> str | None:
     """URL http(s) normalizada (sin fragmento, con query) o None si no es un endpoint válido."""
+    if isinstance(url, httpx.URL):
+        url = str(url)
     if not isinstance(url, str):
         return None
     sp = urlsplit(url.strip())
@@ -66,29 +73,59 @@ def endpoint_of(url: Any) -> str | None:
     return urlunsplit((sp.scheme, sp.netloc, sp.path, sp.query, ""))
 
 
-class _Recorder:
-    """Proxy del cliente httpx que apunta las URLs pedidas (el endpoint que sondea cada check)."""
+def _record(urls: list[str], url: Any) -> None:
+    ep = endpoint_of(url)
+    if ep and (not urls or urls[-1] != ep):   # el proxy y el hook de send ven la misma petición
+        urls.append(ep)
 
-    def __init__(self, client: Any, urls: list[str], trace: list[str] | None = None) -> None:
-        self._client, self._urls, self._trace = client, urls, trace
+
+class _Recorder:
+    """Proxy del cliente compartido: apunta la URL de cada petición del check."""
+
+    def __init__(self, client: Any, urls: list[str]) -> None:
+        self._client, self._urls = client, urls
 
     def __getattr__(self, name: str) -> Any:
         attr = getattr(self._client, name)
         if name not in _HTTP_VERBS:
             return attr
 
+        def url_of(args: tuple, kw: dict) -> Any:
+            if name == "send":
+                return getattr(args[0], "url", None) if args else getattr(kw.get("request"), "url", None)
+            if name in ("request", "stream"):
+                return args[1] if len(args) > 1 else kw.get("url")
+            return args[0] if args else kw.get("url")
+
+        if name == "stream":   # devuelve un context manager asíncrono, no una corrutina
+            def stream(*args: Any, **kw: Any) -> Any:
+                _record(self._urls, url_of(args, kw))
+                return attr(*args, **kw)
+            return stream
+
         async def call(*args: Any, **kw: Any) -> Any:
-            if name == "request":
-                url = args[1] if len(args) > 1 else kw.get("url")
-            else:
-                url = args[0] if args else kw.get("url")
-            ep = endpoint_of(url)
-            if ep:
-                self._urls.append(ep)
-                if self._trace is not None:
-                    self._trace.append(ep)
+            _record(self._urls, url_of(args, kw))
             return await attr(*args, **kw)
         return call
+
+
+@contextlib.contextmanager
+def _patched_send() -> Any:
+    """Durante la ejecución de los checks, ``httpx.AsyncClient.send`` apunta la URL en la lista del
+    check en curso (ContextVar). Cubre los checks que crean su propio cliente. Se restaura siempre."""
+    original = httpx.AsyncClient.send
+
+    async def send(self: httpx.AsyncClient, request: httpx.Request, *a: Any, **kw: Any) -> httpx.Response:
+        urls = _CURRENT.get()
+        if urls is not None:
+            _record(urls, request.url)
+        return await original(self, request, *a, **kw)
+
+    httpx.AsyncClient.send = send  # type: ignore[method-assign]
+    try:
+        yield
+    finally:
+        httpx.AsyncClient.send = original  # type: ignore[method-assign]
 
 
 async def run_holehe(email: str, client: Any, checks=None) -> dict[str, Any]:
@@ -97,32 +134,37 @@ async def run_holehe(email: str, client: Any, checks=None) -> dict[str, Any]:
     sem = asyncio.Semaphore(PARALLEL)
     out: list[dict] = []
     errors: list[str] = []
-    trace: list[str] = []
 
     async def one(fn) -> None:
         async with sem:
             mine: list[dict] = []
             urls: list[str] = []
+            token = _CURRENT.set(urls)
             try:
-                await asyncio.wait_for(fn(email, _Recorder(client, urls, trace), mine), timeout=PER_CHECK_TIMEOUT)
+                await asyncio.wait_for(fn(email, _Recorder(client, urls), mine), timeout=PER_CHECK_TIMEOUT)
             except Exception as exc:  # noqa: BLE001
                 errors.append(f"{getattr(fn, '__name__', '?')}: {type(exc).__name__}")
+            finally:
+                _CURRENT.reset(token)
             for o in mine:
                 if urls and not o.get("endpoint"):
                     o["endpoint"] = urls[-1]   # la última petición es la que decide el resultado
                     o["endpoints"] = list(dict.fromkeys(urls))
             out.extend(mine)
 
-    await asyncio.gather(*(one(fn) for fn in checks))
+    with _patched_send():
+        await asyncio.gather(*(one(fn) for fn in checks))
     res: dict[str, Any] = {"existe": [], "no_existe": [], "limitado": [], "error": errors,
-                           "ultimo_endpoint": trace[-1] if trace else None}
-    for o in out:
+                           "ultimo_endpoint": None}
+    for o in sorted(out, key=lambda o: str(o.get("name"))):
         if o.get("rateLimit"):
             res["limitado"].append(o.get("name"))
         elif o.get("exists"):
             res["existe"].append(o)
         else:
             res["no_existe"].append(o.get("name"))
+    # determinista: endpoint del último positivo por nombre (con endpoint registrado)
+    res["ultimo_endpoint"] = next((o["endpoint"] for o in reversed(res["existe"]) if o.get("endpoint")), None)
     return res
 
 
@@ -139,8 +181,6 @@ async def run(ent: Entity, http, cfg) -> list[Result]:
         if status == 0 or status == 429:
             return
         checked.append(site["name"])
-        nonlocal last_endpoint
-        last_endpoint = endpoint_of(url) or last_endpoint
         hit = False
         if site.get("present") and site["present"] in body:
             hit = True
@@ -149,7 +189,7 @@ async def run(ent: Entity, http, cfg) -> list[Result]:
         if hit:
             out.append(result(M, "email", ent, f"Registrado en {site['name']}", kind="finding",
                               severity=Sev.LOW, source=endpoint_of(url), source_kind="url",
-                              data={"endpoint": url},
+                              data={"endpoint": endpoint_of(url) or url},
                               confidence=int(site.get("confidence", 80))))
             if site.get("username_key"):
                 data = parse_json(body) or {}
@@ -187,6 +227,8 @@ async def run(ent: Entity, http, cfg) -> list[Result]:
                           kind="skipped", note="Instala con: pip install holehe. Se usa solo el "
                                                "catálogo propio data/registros.json."))
         await asyncio.gather(*(probe(s) for s in load_json("registros.json", [])))
+        pos = sorted((r.title, r.source) for r in out if r.kind == "finding" and r.source)
+        last_endpoint = pos[-1][1] if pos else None
 
     if cfg["keys"].get("github"):
         status, data = await http.json_status(

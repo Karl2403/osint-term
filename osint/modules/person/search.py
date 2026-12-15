@@ -8,6 +8,7 @@ from ...core.models import E, Entity, Result, Sev, result
 from ...core.registry import module
 
 M = "person.search"
+ANOMALY = -1
 LINK = re.compile(r"<a[^>]+href=[\"']([^\"']+)[\"'][^>]*class=['\"]result-link['\"][^>]*>(.*?)</a>", re.DOTALL)
 SNIPPET = re.compile(r"<td class=['\"]result-snippet['\"]>(.*?)</td>", re.DOTALL)
 HTML_LINK = re.compile(r'<a[^>]+class="result__a"[^>]+href="([^"]+)"[^>]*>(.*?)</a>', re.DOTALL)
@@ -23,16 +24,21 @@ def _clean(url: str) -> str:
 
 
 async def _attempt(http, method: str, url: str, body_data: str | None, link_rx: re.Pattern[str],
-                   snip_rx: re.Pattern[str]) -> tuple[str, list, list]:
-    """Lanza una consulta. Devuelve (url_consulta, hits, snippets); hits vacío si falló o hubo anomaly."""
+                   snip_rx: re.Pattern[str]) -> tuple[str, int, list, list]:
+    """Lanza una consulta. Devuelve (url_consulta, status, hits, snippets).
+
+    status es el HTTP real, o ANOMALY (-1) si el buscador respondió 200 con su página de anomalía.
+    """
     consulta = url if not body_data else f"{url}?{body_data}"
     status, _, body = await http.request(
         method, url, body=body_data, quiet=True, retries=0,
         headers={"User-Agent": "Mozilla/5.0",
                  **({"Content-Type": "application/x-www-form-urlencoded"} if body_data else {})})
-    if status == 200 and "anomaly" not in (body or "")[:20000].lower():
-        return consulta, link_rx.findall(body), snip_rx.findall(body)
-    return consulta, [], []
+    if status != 200:
+        return consulta, status, [], []
+    if "anomaly" in (body or "")[:20000].lower():
+        return consulta, ANOMALY, [], []
+    return consulta, 200, link_rx.findall(body), snip_rx.findall(body)
 
 
 @module("search", "person", (E.PERSON, E.USERNAME, E.EMAIL, E.COMPANY, E.PHONE),
@@ -56,11 +62,14 @@ async def run(ent: Entity, http, cfg) -> list[Result]:
     consulta: str = ""
     hits: list = []
     snippets: list = []
+    vacia: str | None = None      # consulta que respondió 200 sin resultados
     for method, url, body_data, link_rx, snip_rx in attempts:
-        consulta, hits, snippets = await _attempt(http, method, url, body_data, link_rx, snip_rx)
+        consulta, status, hits, snippets = await _attempt(http, method, url, body_data, link_rx, snip_rx)
         if hits:
             break
-    # consulta = la última intentada (la que dio resultados, o la segunda si ambas fallaron)
+        if status == 200 and vacia is None:
+            vacia = consulta
+    # consulta = la última intentada (la que dio resultados, o la segunda si ninguna los dio)
     for i, (url, title) in enumerate(hits[:15]):
         url = _clean(url)
         if not url.startswith("http") or "duckduckgo.com" in url:
@@ -72,7 +81,11 @@ async def run(ent: Entity, http, cfg) -> list[Result]:
                           data={"extracto": snip[:300], "consulta": consulta},
                           confidence=50,
                           note="Resultado de buscador: comprueba que se refiere a tu objetivo."))
-    if not hits:
+    if not hits and vacia is not None:
+        out.append(result(M, "person", ent, "Sin resultados en el buscador", source=vacia,
+                          source_kind="url", data={"consulta": vacia},
+                          note="El buscador respondió con normalidad pero sin resultados para esta consulta."))
+    elif not hits:
         out.append(result(M, "person", ent,
                           "El buscador limitó la consulta automática: usa los enlaces de búsqueda",
                           source=consulta, source_kind="url", data={"consulta": consulta},

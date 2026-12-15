@@ -87,12 +87,10 @@ Regla de procedencia (informe):
 
 ## 6. Calidad y tests
 
-- `pytest`: **30/30 en verde** (sin red).
+- `pytest`: **132/132 en verde** (sin red), `ruff` y `mypy` sin avisos.
 - Cobertura: **36 %**. `tui.py` está al 0 % y la mayoría de módulos entre el 10 y el 25 %,
   porque solo se prueba que importan, no lo que hacen.
-- `ruff` (E, F, B): 593 líneas largas (el proyecto usa 100+ columnas), 2 `zip()` sin `strict`
-  y 1 variable sin usar. No hay configuración de ruff ni de mypy.
-- No hay typecheck.
+- `mypy osint` limpio (stubs de yaml y networkx en `dev`; override solo para `holehe`).
 
 ## 7. Diferencia con la arquitectura objetivo
 

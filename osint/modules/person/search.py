@@ -41,7 +41,9 @@ async def run(ent: Entity, http, cfg) -> list[Result]:
         ("GET", f"https://lite.duckduckgo.com/lite/?q={quote(term)}", None, LINK, SNIPPET),
         ("POST", "https://html.duckduckgo.com/html/", f"q={quote_plus(term)}", HTML_LINK, HTML_SNIPPET),
     ]
+    consulta = attempts[0][1]  # URL de la consulta realmente lanzada (la última intentada)
     for method, url, body_data, link_rx, snip_rx in attempts:
+        consulta = url if not body_data else f"{url}?{body_data}"
         status, _, body = await http.request(
             method, url, body=body_data, quiet=True, retries=0,
             headers={"User-Agent": "Mozilla/5.0",
@@ -57,12 +59,13 @@ async def run(ent: Entity, http, cfg) -> list[Result]:
         clean = re.sub(r"<[^>]+>", "", unescape(title)).strip()
         snip = re.sub(r"<[^>]+>", "", unescape(snippets[i])).strip() if i < len(snippets) else ""
         out.append(result(M, "person", ent, f"Web: {clean[:90] or url}", kind="finding",
-                          severity=Sev.INFO, source=url, data={"extracto": snip[:300]},
+                          severity=Sev.INFO, source=url, data={"extracto": snip[:300], "consulta": consulta},
                           confidence=50,
                           note="Resultado de buscador: comprueba que se refiere a tu objetivo."))
     if not hits:
         out.append(result(M, "person", ent,
                           "El buscador limitó la consulta automática: usa los enlaces de búsqueda",
+                          source=consulta, data={"consulta": consulta},
                           note="Los buscadores bloquean ráfagas de consultas automáticas; "
                                "los enlaces siguientes abren la búsqueda en tu navegador."))
     engines = {

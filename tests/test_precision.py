@@ -145,7 +145,7 @@ def test_default_source() -> None:
     assert default_source("email.validate", Entity(E.EMAIL, "a@example.com")) == ("local://email.validate", "local")
     assert default_source("ip.geo", Entity(E.IP, "8.8.8.8")) == ("local://ip.geo", "local")
     assert default_source("email.gravatar", Entity(E.EMAIL, "a@example.com"))[1] == "url"  # type: ignore[index]
-    assert default_source("email.holehe", Entity(E.EMAIL, "a@example.com")) is None   # sin URL: no se inventa
+    assert default_source("email.holehe", Entity(E.EMAIL, "a@example.com")) is None   # lo fija el propio módulo
     assert default_source("media.exif", Entity(E.IMAGE, "/no/existe.jpg")) is None
 
 

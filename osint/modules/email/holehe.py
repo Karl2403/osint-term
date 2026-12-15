@@ -49,6 +49,28 @@ def holehe_checks() -> tuple[Callable[..., Any], ...]:
     return tuple(fns)
 
 
+_HTTP_VERBS = {"get", "post", "head", "put", "patch", "delete", "options", "request"}
+
+
+class _Recorder:
+    """Proxy del cliente httpx que apunta las URLs pedidas (el endpoint que sondea cada check)."""
+
+    def __init__(self, client: Any, urls: list[str]) -> None:
+        self._client, self._urls = client, urls
+
+    def __getattr__(self, name: str) -> Any:
+        attr = getattr(self._client, name)
+        if name not in _HTTP_VERBS:
+            return attr
+
+        async def call(*args: Any, **kw: Any) -> Any:
+            url = args[1] if name == "request" and len(args) > 1 else (args[0] if args else kw.get("url"))
+            if isinstance(url, str) and url.startswith(("http://", "https://")):
+                self._urls.append(url)
+            return await attr(*args, **kw)
+        return call
+
+
 async def run_holehe(email: str, client: Any, checks=None) -> dict[str, list]:
     """Ejecuta las comprobaciones y clasifica: existe / no existe / limitado / error."""
     checks = holehe_checks() if checks is None else checks
@@ -58,10 +80,17 @@ async def run_holehe(email: str, client: Any, checks=None) -> dict[str, list]:
 
     async def one(fn) -> None:
         async with sem:
+            mine: list[dict] = []
+            urls: list[str] = []
             try:
-                await asyncio.wait_for(fn(email, client, out), timeout=PER_CHECK_TIMEOUT)
+                await asyncio.wait_for(fn(email, _Recorder(client, urls), mine), timeout=PER_CHECK_TIMEOUT)
             except Exception as exc:  # noqa: BLE001
                 errors.append(f"{getattr(fn, '__name__', '?')}: {type(exc).__name__}")
+            for o in mine:
+                if urls and not o.get("endpoint"):
+                    o["endpoint"] = urls[-1]   # la última petición es la que decide el resultado
+                    o["endpoints"] = list(dict.fromkeys(urls))
+            out.extend(mine)
 
     await asyncio.gather(*(one(fn) for fn in checks))
     res: dict[str, list] = {"existe": [], "no_existe": [], "limitado": [], "error": errors}
@@ -94,8 +123,8 @@ async def run(ent: Entity, http, cfg) -> list[Result]:
             hit = False
         if hit:
             out.append(result(M, "email", ent, f"Registrado en {site['name']}", kind="finding",
-                              severity=Sev.LOW, source=site.get("profile", "").format(e=ent.value)
-                              or None, confidence=int(site.get("confidence", 80))))
+                              severity=Sev.LOW, source=url, data={"endpoint": url},
+                              confidence=int(site.get("confidence", 80))))
             if site.get("username_key"):
                 data = parse_json(body) or {}
                 for user in (data.get("users") or [])[:3]:
@@ -111,10 +140,10 @@ async def run(ent: Entity, http, cfg) -> list[Result]:
         checked.extend(r["no_existe"])
         for o in r["existe"]:
             checked.append(o.get("name", "?"))
-            extra = {k: o[k] for k in ("emailrecovery", "phoneNumber", "others") if o.get(k)}
+            extra = {k: o[k] for k in ("emailrecovery", "phoneNumber", "others", "endpoints") if o.get(k)}
             out.append(result(M, "email", ent, f"Registrado en {o.get('name')} ({o.get('domain')})",
                               kind="finding", severity=Sev.LOW, data=extra, confidence=80,
-                              source=f"https://{o.get('domain')}" if o.get("domain") else None,
+                              source=o.get("endpoint"),
                               note="holehe: el formulario de registro o recuperación del servicio "
                                    "indica que el correo ya tiene cuenta."))
         out.append(result(M, "email", ent,

@@ -187,10 +187,13 @@ async def run(ent: Entity, http, cfg) -> list[Result]:
         if site.get("absent") and site["absent"] in body:
             hit = False
         if hit:
+            ep = endpoint_of(url)
+            ev: dict[str, Any] = {"endpoint": ep or url}
+            if not ep:
+                ev["motivo_sin_fuente"] = "el catálogo no dio una URL http(s) válida"
             out.append(result(M, "email", ent, f"Registrado en {site['name']}", kind="finding",
-                              severity=Sev.LOW, source=endpoint_of(url), source_kind="url",
-                              data={"endpoint": endpoint_of(url) or url},
-                              confidence=int(site.get("confidence", 80))))
+                              severity=Sev.LOW, source=ep, source_kind="url" if ep else "",
+                              data=ev, confidence=int(site.get("confidence", 80))))
             if site.get("username_key"):
                 data = parse_json(body) or {}
                 for user in (data.get("users") or [])[:3]:

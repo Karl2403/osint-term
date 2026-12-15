@@ -109,23 +109,37 @@ class _Recorder:
         return call
 
 
+_ORIGINAL: Any = None
+_DEPTH = 0
+
+
+async def _send_hook(self: httpx.AsyncClient, request: httpx.Request, *a: Any, **kw: Any) -> httpx.Response:
+    urls = _CURRENT.get()
+    if urls is not None:
+        _record(urls, request.url)
+    return await _ORIGINAL(self, request, *a, **kw)
+
+
 @contextlib.contextmanager
 def _patched_send() -> Any:
     """Durante la ejecución de los checks, ``httpx.AsyncClient.send`` apunta la URL en la lista del
-    check en curso (ContextVar). Cubre los checks que crean su propio cliente. Se restaura siempre."""
-    original = httpx.AsyncClient.send
+    check en curso (ContextVar). Cubre los checks que crean su propio cliente.
 
-    async def send(self: httpx.AsyncClient, request: httpx.Request, *a: Any, **kw: Any) -> httpx.Response:
-        urls = _CURRENT.get()
-        if urls is not None:
-            _record(urls, request.url)
-        return await original(self, request, *a, **kw)
-
-    httpx.AsyncClient.send = send  # type: ignore[method-assign]
+    El parche es reentrante con contador: solo el primero instala el hook y solo el último lo
+    retira, así que ejecuciones solapadas que no terminan en orden LIFO no dejan un envoltorio huérfano.
+    """
+    global _ORIGINAL, _DEPTH
+    if _DEPTH == 0:
+        _ORIGINAL = httpx.AsyncClient.send
+        httpx.AsyncClient.send = _send_hook  # type: ignore[method-assign]
+    _DEPTH += 1
     try:
         yield
     finally:
-        httpx.AsyncClient.send = original  # type: ignore[method-assign]
+        _DEPTH -= 1
+        if _DEPTH == 0:
+            httpx.AsyncClient.send = _ORIGINAL  # type: ignore[method-assign]
+            _ORIGINAL = None
 
 
 async def run_holehe(email: str, client: Any, checks=None) -> dict[str, Any]:
@@ -195,8 +209,8 @@ async def run(ent: Entity, http, cfg) -> list[Result]:
                               severity=Sev.LOW, source=ep, source_kind="url" if ep else "",
                               data=ev, confidence=int(site.get("confidence", 80))))
             if site.get("username_key"):
-                data = parse_json(body) or {}
-                for user in (data.get("users") or [])[:3]:
+                payload = parse_json(body) or {}
+                for user in (payload.get("users") or [])[:3]:
                     name = user.get(site["username_key"])
                     u = Entity.maybe(E.USERNAME, name) if name else None
                     if u:

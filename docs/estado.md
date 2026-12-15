@@ -118,3 +118,10 @@ Decisiones reversibles tomadas:
   `https://example.com/ruta` con confianza 55 (< 60: pide confirmación con TTY). Decisión mía; si
   prefieres que sea error, se cambia en una línea.
 - Resultado local: 261 pasan, 2 saltados, 1 excluido; `ruff` y `mypy` en verde.
+
+## Incidencias conocidas
+
+- **`act` falla en «Set up job»** (2026-12-15): el runner no tiene la imagen `catthehacker/ubuntu:act-latest`
+  y con `--pull=false` no la descarga. Es del runner, no del código. Solución: `act --pull -j verificacion
+  -P ubuntu-latest=catthehacker/ubuntu:act-latest` (descarga ~1 GB la primera vez). Decisión: la CI real del
+  PR es la fuente de verdad; `act` solo aproxima.

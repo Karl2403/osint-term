@@ -246,7 +246,7 @@ function findingRow(f, opts) {
   r.appendChild(el('div', null, [el('span', {'class': 'muted'}, (e.type || 'entidad') + ': '), val(e.value, e.type)]));
   if (f.explanation) r.appendChild(el('p', {'class': 'muted'}, f.explanation));
   if (f.note) r.appendChild(el('p', null, f.note));
-  if (f.source) r.appendChild(el('div', null, [el('span', {'class': 'muted'}, 'Fuente: '), extLink(f.source), ' ', el('button', {type: 'button', 'class': 'copy', 'aria-label': 'Copiar fuente'}, 'Copiar')]));
+  if (f.source) r.appendChild(el('div', null, [el('span', {'class': 'muted'}, 'Fuente: '), extLink(f.source), el('span', {'class': 'muted'}, ' · obtenido ' + (f.retrieved_at || '?')), ' ', el('button', {type: 'button', 'class': 'copy', 'aria-label': 'Copiar fuente'}, 'Copiar')]));
   var cp = r.querySelector('div > button.copy:last-child');
   if (f.source && cp) cp.addEventListener('click', function () { copyText(String(f.source), cp); });
   var keys = f.data && typeof f.data === 'object' ? Object.keys(f.data) : [];
@@ -436,9 +436,9 @@ var R = {
       var conf = {}; REAL.forEach(function (f) { if (persons.some(function (p) { return p.key === f.entity; })) conf[f.entity] = Math.max(conf[f.entity] || 0, f.confidence); });
       persons.sort(function (a, c) { return (conf[c.key] || 0) - (conf[a.key] || 0) || (a.value < c.value ? -1 : 1); });
       var t = el('table', {'class': 'tbl'});
-      t.appendChild(el('thead', null, el('tr', null, [el('th', {scope: 'col'}, 'Nombre'), el('th', {scope: 'col'}, 'Confianza máx.'), el('th', {scope: 'col'}, 'Origen'), el('th', {scope: 'col'}, 'Derivado de')])));
+      t.appendChild(el('thead', null, el('tr', null, [el('th', {scope: 'col'}, 'Nombre'), el('th', {scope: 'col'}, 'Estado'), el('th', {scope: 'col'}, 'Confianza máx.'), el('th', {scope: 'col'}, 'Origen'), el('th', {scope: 'col'}, 'Derivado de')])));
       var tb = el('tbody');
-      persons.forEach(function (p) { tb.appendChild(el('tr', {'class': 's-item'}, [el('td', null, val(p.value, 'nombre')), el('td', null, conf[p.key] != null ? String(conf[p.key]) : '–'), el('td', null, p.source || '–'), el('td', null, p.parent || '–')])); });
+      persons.forEach(function (p) { tb.appendChild(el('tr', {'class': 's-item'}, [el('td', null, val(p.value, 'nombre')), el('td', null, p.etiqueta || '–'), el('td', null, conf[p.key] != null ? String(conf[p.key]) : '–'), el('td', null, p.source || '–'), el('td', null, p.parent || '–')])); });
       t.appendChild(tb); b.appendChild(t);
     }
     listFindings('identidad', b);
@@ -505,17 +505,19 @@ var R = {
     t.appendChild(el('thead', null, el('tr', null, ['ID', 'Sev.', 'Conf.', 'Proveedor', 'Hallazgo', 'Entidad', 'Fuente'].map(function (h) { return el('th', {scope: 'col'}, h); }))));
     var tb = el('tbody');
     REAL.slice().sort(bySev).forEach(function (f) {
-      tb.appendChild(el('tr', {'class': 'row s-item', 'data-conf': f.confidence, 'data-prov': f.provider}, [el('td', null, el('span', {'class': 'v'}, f.id)), el('td', null, chip(SEV_ES[f.severity] || f.severity, 'sev-' + f.severity)), el('td', null, String(f.confidence)), el('td', null, f.provider), el('td', null, [f.title, Object.keys(f.data || {}).length ? el('details', null, [el('summary', null, 'datos'), el('pre', null, JSON.stringify(f.data, null, 2))]) : null]), el('td', null, val((ENT[f.entity] || {}).value || f.entity)), el('td', null, f.source ? extLink(f.source) : '–')]));
+      tb.appendChild(el('tr', {'class': 'row s-item', 'data-conf': f.confidence, 'data-prov': f.provider}, [el('td', null, el('span', {'class': 'v'}, f.id)), el('td', null, chip(SEV_ES[f.severity] || f.severity, 'sev-' + f.severity)), el('td', null, String(f.confidence)), el('td', null, f.provider), el('td', null, [f.title, Object.keys(f.data || {}).length ? el('details', null, [el('summary', null, 'datos'), el('pre', null, JSON.stringify(f.data, null, 2))]) : null]), el('td', null, val((ENT[f.entity] || {}).value || f.entity)), el('td', null, f.source ? [extLink(f.source), el('div', {'class': 'muted'}, f.retrieved_at || '')] : '–')]));
     });
     t.appendChild(tb); b.appendChild(t);
   },
   cobertura: function (b) {
     var c = D.coverage || [];
+    var sf = (D.job || {}).sin_fuente || 0;
+    b.appendChild(el('p', {'class': 'muted'}, 'Ejecutado: el módulo corrió. Omitido: no corrió (motivo abajo). Fallido: corrió y falló. Regla: un resultado sin source_url y retrieved_at no entra al informe' + (sf ? ' (' + sf + ' descartado(s) en este job).' : '.')));
     if (!c.length) { b.appendChild(empty()); return; }
     var t = el('table', {'class': 'tbl'});
-    t.appendChild(el('thead', null, el('tr', null, ['Módulo', 'Sección', 'Resultados', 'Errores', 'Estado'].map(function (h) { return el('th', {scope: 'col'}, h); }))));
+    t.appendChild(el('thead', null, el('tr', null, ['Módulo', 'Estado', 'Motivo', 'Sección', 'Resultados', 'Errores', 'Sin fuente'].map(function (h) { return el('th', {scope: 'col'}, h); }))));
     var tb = el('tbody');
-    c.forEach(function (m) { tb.appendChild(el('tr', {'class': 's-item'}, [el('td', null, el('span', {'class': 'v'}, m.module)), el('td', null, m.section), el('td', null, String(m.results)), el('td', null, String(m.errors)), el('td', null, chip(m.status, m.status === 'ok' ? 'sev-low' : m.status === 'error' ? 'sev-high' : 'sev-medium'))])); });
+    c.forEach(function (m) { tb.appendChild(el('tr', {'class': 's-item'}, [el('td', null, el('span', {'class': 'v'}, m.module)), el('td', null, chip(m.status, m.status === 'ejecutado' ? 'sev-low' : m.status === 'fallido' ? 'sev-high' : 'sev-medium')), el('td', null, m.motivo || '–'), el('td', null, m.section), el('td', null, String(m.results)), el('td', null, String(m.errors)), el('td', null, String(m.sin_fuente || 0))])); });
     t.appendChild(tb); b.appendChild(t);
   },
   metodologia: function (b) { METODO.forEach(function (p) { b.appendChild(el('div', {'class': 'card'}, [el('h3', null, p[0]), el('p', null, p[1])])); }); },

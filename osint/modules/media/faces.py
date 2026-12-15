@@ -11,7 +11,7 @@ from ...core.registry import module
 M = "media.faces"
 
 
-def _pipeline(path: str, depth: int, budget: int) -> dict:
+def _pipeline(path: str, depth: int, budget: int, cfg: dict | None = None) -> dict:
     """Detección, búsqueda inversa por rostro y pivotes. Bloqueante: corre en un hilo.
 
     Los pivotes por nombre solo se ejecutan si el nombre candidato pasa el filtro de figura
@@ -24,11 +24,11 @@ def _pipeline(path: str, depth: int, budget: int) -> dict:
     subj = next((f for f in res["caras"] if f["sujeto"]), None)
     crop = Path(subj["recorte"]).read_bytes() if subj else b""
     if crop:
-        res.update(face.search(crop, full, list(face.PROVIDERS)))
+        res.update(face.search(crop, full, list(face.PROVIDERS), cfg))
     else:
         res.update({"estado": "ok", "cobertura": {}, "clusters": []})
 
-    a = SimpleNamespace(depth=depth, budget=budget, offline=False)
+    a = SimpleNamespace(depth=depth, budget=budget, offline=False, cfg=cfg)
     res.update(face_pivot.stage(res, a))
     return res
 
@@ -39,13 +39,14 @@ def _pipeline(path: str, depth: int, budget: int) -> dict:
 async def run(ent: Entity, http, cfg) -> list[Result]:
     try:
         res = await asyncio.to_thread(_pipeline, ent.value, int(cfg.get("face_depth", 2)),
-                                      int(cfg.get("face_budget", 20)))
+                                      int(cfg.get("face_budget", 20)), cfg)
     except ImportError as exc:
         return [result(M, "media", ent, f"skipped: falta dependencia ({exc}); pip install -e .[face]",
                        kind="error")]
     except Exception as exc:  # noqa: BLE001
         return [result(M, "media", ent, f"skipped: {type(exc).__name__}: {exc}"[:200], kind="error")]
 
+    from ... import face
     caras = res["caras"]
     out = [result(M, "media", ent, f"{len(caras)} cara(s) detectada(s)"
                   + (f" · sujeto principal: calidad {caras[0]['calidad']}" if caras else ""),
@@ -67,9 +68,20 @@ async def run(ent: Entity, http, cfg) -> list[Result]:
     persona = res.get("persona")
     if persona:
         nombre = persona["value"]
-        out.append(result(M, "media", ent, f"Nombre candidato: {nombre}", kind="finding",
-                          severity=Sev.MED, confidence=45,
-                          note="Inferido de las páginas donde aparece la imagen; puede ser erróneo."))
+        src_nombre = next((a["a"] for a in (persona.get("meta") or {}).get("aristas", [])
+                           if str(a.get("a", "")).startswith("http")), None)
+        pm = persona.get("meta") or {}
+        tope = int(face.thresholds(cfg)["confianza_candidato_max"])
+        if pm.get("afirmada"):
+            out.append(result(M, "media", ent, f"Identidad probable: {nombre}", kind="finding",
+                              severity=Sev.MED, confidence=70, source=src_nombre,
+                              data={"proveedores": pm.get("proveedores", [])},
+                              note="Nombre coincidente en 2 o más proveedores independientes."))
+        else:
+            out.append(result(M, "media", ent, f"Nombre candidato: {nombre}", kind="finding",
+                              severity=Sev.LOW, confidence=min(45, tope), source=src_nombre,
+                              data={"proveedores": pm.get("proveedores", [])},
+                              note="Un solo proveedor lo apoya: candidato sin confirmar, no es una identificación."))
         for h in res.get("pivotes", {}).get("hallazgos", [])[:40]:
             if h.get("kind") == "finding":
                 out.append(result(M, "media", ent, h["title"], kind="finding", severity=Sev.INFO,
@@ -78,5 +90,5 @@ async def run(ent: Entity, http, cfg) -> list[Result]:
     else:
         motivo = res.get("pivotes", {}).get("cobertura", {})
         why = next((v["motivo"] for v in motivo.values() if v["estado"] == "skipped"), "sin nombre candidato")
-        out.append(result(M, "media", ent, f"Sin pivotes por nombre: {why}", severity=Sev.INFO, confidence=100))
+        out.append(result(M, "media", ent, f"skipped pivotes: {why}", severity=Sev.INFO, confidence=100))
     return out

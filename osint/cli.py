@@ -154,8 +154,11 @@ async def execute(args) -> int:
     only = set(args.only.split(",")) if args.only else None
     cats = set(args.category.split(",")) if args.category else None
     keyset = set(cfg["keys"])
-    meta = {"profile": cfg["profile"], "depth": cfg["depth"], "safe": cfg["safe"],
-            "seeds": [s.key for s in seeds], "version": __version__}
+    meta: dict = {"profile": cfg["profile"], "depth": cfg["depth"], "safe": cfg["safe"],
+                  "type": seeds[0].type.value, "seeds": [s.key for s in seeds], "version": __version__,
+                  "skipped": {}}
+    for s in seeds:
+        meta["skipped"].update(skipped(s.type, categories=cats, safe=cfg["safe"], keys=keyset))
     reporter = Reporter(Path(cfg["out_dir"]), seeds[0].value, meta)
     graph = Graph()
     http = Http(cfg, Limiter(cfg["rate"], jitter=cfg["jitter"]))

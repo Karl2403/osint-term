@@ -22,13 +22,14 @@ def _job(tmp_path: Path, person: str = XSS) -> Path:
     seed = {"type": "email", "value": "a@example.com", "depth": 0, "parent": None, "source": "seed", "meta": {}}
     rows = [
         {"module": "email.validate", "category": "email", "entity": seed, "title": "ok", "kind": "data",
-         "data": {"mx": ["mx.example.com"]}, "severity": "info", "confidence": 90, "source": None,
+         "data": {"mx": ["mx.example.com"]}, "severity": "info", "confidence": 90, "source": "https://example.com/mx",
          "note": "", "id": "r1", "ts": 1796900000.0},
         {"module": "person.search", "category": "person",
          "entity": {"type": "person", "value": person, "depth": 1, "parent": "email:a@example.com",
                     "source": "x", "meta": {}},
          "title": f"Nombre {person}", "kind": "entity", "data": {"raw": person}, "severity": "medium",
-         "confidence": 70, "source": "javascript:alert(1)", "note": "", "id": "r2", "ts": 1796900001.0},
+         "confidence": 70, "source": "https://example.com/p?q=%3Cscript%3E", "note": "", "id": "r2",
+         "ts": 1796900001.0},
     ]
     (d / "report.json").write_text(json.dumps({"target": "a@example.com", "meta": {"type": "email"},
                                                "generated": "2026-12-10 18:30:00", "results": rows}),

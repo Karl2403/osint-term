@@ -38,6 +38,9 @@ DEFAULTS: dict[str, Any] = {
     "depth": 1, "safe": True, "harvest": True, "cache": True,
     "cache_ttl": 86400, "cache_dir": ".osint-cache", "out_dir": "out",
     "max_entities": 150, "module_timeout": 150, "port_timeout": 2.5,
+    # umbrales del consenso facial: banda por puntuación y mínimo de proveedores coincidentes
+    "face": {"banda_alta": 80, "banda_media": 50, "consenso_min_proveedores": 2,
+             "nombre_min_proveedores": 2, "confianza_candidato_max": 45},
 }
 
 KEY_ENV = {
@@ -91,11 +94,17 @@ def load_keys() -> dict[str, str]:
 
 def load(profile: str = "passive", path: Path | None = None) -> dict[str, Any]:
     cfg = dict(DEFAULTS)
-    cfg.update(_read_yaml(find_file("config.yaml")))
+    cfg["face"] = dict(DEFAULTS["face"])
+    layers = [_read_yaml(find_file("config.yaml"))]
     if path:
         if not path.is_file():
             raise FileNotFoundError(f"no existe el fichero de configuración {path}")
-        cfg.update(_read_yaml(path))
+        layers.append(_read_yaml(path))
+    for layer in layers:
+        face_over = layer.pop("face", None)
+        cfg.update(layer)
+        if isinstance(face_over, dict):
+            cfg["face"].update(face_over)
     cfg.update(PROFILES.get(profile, {}))
     cfg["profile"] = profile
     # rutas relativas -> relativas al proyecto si estamos fuera de él

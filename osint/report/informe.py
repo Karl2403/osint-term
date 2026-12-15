@@ -186,8 +186,35 @@ def _find_geo(d: Any, depth: int = 0) -> dict[str, float] | None:
 # ── normalización al esquema ────────────────────────────────────────────
 def _entity(e: dict) -> dict[str, Any]:
     t, v = str(e.get("type", "")), str(e.get("value", ""))
+    raw_meta = e.get("meta")
+    m: dict[str, Any] = raw_meta if isinstance(raw_meta, dict) else {}
     return {"key": f"{t}:{v}", "type": t, "value": v, "depth": int(e.get("depth") or 0),
-            "parent": e.get("parent"), "source": e.get("source") or ""}
+            "parent": e.get("parent"), "source": e.get("source") or "",
+            "etiqueta": str(m.get("etiqueta") or "")}
+
+
+_SKIP_RX = re.compile(r"^skipped(?:\s+([\w.\-]+))?\s*:\s*(.*)$", re.IGNORECASE | re.DOTALL)
+_HTTP_RX = re.compile(r"^https?://\S+$", re.IGNORECASE)
+
+
+def has_source(r: dict) -> bool:
+    """Regla dura: hallazgo válido = source_url http(s) y retrieved_at (ts) presentes."""
+    return bool(_HTTP_RX.match(str(r.get("source") or "").strip())) and (_num(r.get("ts")) or 0) > 0
+
+
+def retrieved_at(ts: Any) -> str:
+    t = _num(ts)
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t)) if t else ""
+
+
+def _skip_info(r: dict) -> tuple[str, str] | None:
+    """(sufijo de módulo o '', motivo) si la fila declara un módulo/proveedor omitido."""
+    m = _SKIP_RX.match(str(r.get("title", "")).strip())
+    if m:
+        return (m.group(1) or ""), m.group(2).strip()
+    if r.get("kind") == "skipped":
+        return "", str(r.get("note") or r.get("title") or "")
+    return None
 
 
 def _provider(r: dict) -> str:
@@ -205,7 +232,28 @@ def build_data(job_dir: Path, job: dict[str, Any]) -> dict[str, Any]:
     findings: list[dict[str, Any]] = []
     entities: dict[str, dict[str, Any]] = {}
     edges: dict[tuple[str, str, str], dict[str, Any]] = {}
+    cov: dict[str, dict[str, Any]] = {}
+
+    def cov_row(mod: str) -> dict[str, Any]:
+        return cov.setdefault(mod, {"module": mod, "results": 0, "errors": 0, "sin_fuente": 0,
+                                    "section": section_of(mod), "motivos": [], "skip": None})
+
     for r in rows:
+        mod = str(r.get("module", ""))
+        sk = _skip_info(r)
+        if sk:  # módulo/proveedor omitido: va a Cobertura con su motivo, nunca como hallazgo
+            c = cov_row(f"{mod}:{sk[0]}" if sk[0] else mod)
+            c["skip"] = sk[1] or "motivo no registrado por el módulo"
+            continue
+        if r.get("kind") == "error":
+            c = cov_row(mod)
+            c["errors"] += 1
+            c["motivos"].append(str(r.get("title", "")) + (f" — {r['note']}" if r.get("note") else ""))
+            continue
+        if not has_source(r):  # sin source_url y retrieved_at no entra al informe
+            cov_row(mod)["sin_fuente"] += 1
+            continue
+        cov_row(mod)["results"] += 1
         ent = _entity(r.get("entity") or {})
         prev = entities.get(ent["key"])
         if prev is None or ent["depth"] < prev["depth"]:
@@ -214,42 +262,36 @@ def build_data(job_dir: Path, job: dict[str, Any]) -> dict[str, Any]:
             edges[(ent["parent"], ent["key"], "derived_from")] = {
                 "source": ent["parent"], "target": ent["key"], "rel": "derived_from",
                 "module": str(r.get("module", ""))}
-        mod = str(r.get("module", ""))
         findings.append({
             "id": str(r.get("id", "")), "module": mod, "provider": _provider(r),
             "category": str(r.get("category", "")), "kind": str(r.get("kind", "data")),
             "title": str(r.get("title", "")), "entity": ent["key"],
             "severity": str(r.get("severity", "info")), "confidence": int(r.get("confidence") or 0),
-            "source": r.get("source") or "", "note": r.get("note") or "",
+            "source": r.get("source") or "", "source_url": str(r["source"]).strip(),
+            "retrieved_at": retrieved_at(r.get("ts")), "note": r.get("note") or "",
             "explanation": r.get("explanation") or "", "data": r.get("data") or {},
             "ts": float(r.get("ts") or 0), "section": section_of(mod),
         })
+
+    tgt0 = str(job.get("target", job_dir.name))
+    if meta.get("type") and not any(e["value"] == tgt0 for e in entities.values()):
+        seed_key = f"{meta['type']}:{tgt0}"  # el objetivo lo da el usuario: no es un hallazgo
+        entities[seed_key] = {"key": seed_key, "type": str(meta["type"]), "value": tgt0, "depth": 0, "parent": None,
+                        "source": "seed", "etiqueta": ""}
 
     gj = job_dir / "graph.json"
     if gj.exists():
         try:
             g = json.loads(gj.read_text(encoding="utf-8"))
-            for n in g.get("nodes", []):
-                nid = str(n.get("id", ""))
-                if n.get("type") == "finding" or ":" not in nid or nid in entities:
-                    continue
-                t, v = nid.split(":", 1)
-                entities[nid] = {"key": nid, "type": t, "value": v, "depth": int(n.get("depth") or 0),
-                                 "parent": None, "source": str(n.get("source", ""))}
             for e in g.get("edges", g.get("links", [])):
                 s, t = str(e.get("source")), str(e.get("target"))
-                if s.startswith("finding:") or t.startswith("finding:"):
+                if s.startswith("finding:") or t.startswith("finding:") or s not in entities or t not in entities:
                     continue
                 rel = str(e.get("rel", ""))
                 edges[(s, t, rel)] = {"source": s, "target": t, "rel": rel, "module": str(e.get("module", ""))}
         except (ValueError, AttributeError):
             pass
-    # aristas cuyo extremo no está en entidades: se añade el nodo mínimo
-    for s, t, _ in list(edges):
-        for k in (s, t):
-            if k not in entities and ":" in k:
-                ty, v = k.split(":", 1)
-                entities[k] = {"key": k, "type": ty, "value": v, "depth": 1, "parent": None, "source": ""}
+    edges = {k: v for k, v in edges.items() if k[0] in entities and k[1] in entities}
 
     target = str(job.get("target", job_dir.name))
     seed = next((e for e in sorted(entities.values(), key=lambda e: (e["depth"], e["key"]))
@@ -258,7 +300,7 @@ def build_data(job_dir: Path, job: dict[str, Any]) -> dict[str, Any]:
     ttype = str(meta.get("type") or (seed["type"] if seed else "objetivo"))
 
     real = [f for f in findings if f["kind"] != "error"]
-    errs = [f for f in findings if f["kind"] == "error"]
+    errs = [c for c in cov.values() if c["errors"]]
     score = round(min(100.0, sum(SEV_WEIGHT.get(f["severity"], 0) * f["confidence"] / 100
                                  for f in real)), 1)
     geo = None
@@ -269,18 +311,32 @@ def build_data(job_dir: Path, job: dict[str, Any]) -> dict[str, Any]:
             geo = g
             break
 
-    cov: dict[str, dict[str, Any]] = {}
-    for f in findings:
-        c = cov.setdefault(f["module"], {"module": f["module"], "results": 0, "errors": 0,
-                                         "section": f["section"]})
-        c["errors" if f["kind"] == "error" else "results"] += 1
-    for m in meta.get("skipped", []) or []:
-        cov.setdefault(str(m), {"module": str(m), "results": 0, "errors": 0,
-                                "section": section_of(str(m)), "skipped": True})
+    skipped_meta = meta.get("skipped") or []
+    if isinstance(skipped_meta, dict):
+        skipped_meta = dict(skipped_meta)
+    else:
+        skipped_meta = {str(m): "" for m in skipped_meta}
+    for m, why in skipped_meta.items():
+        c = cov_row(str(m))
+        c["skip"] = c["skip"] or str(why) or "motivo no registrado por el módulo"
     for c in cov.values():
-        c["status"] = ("sin cliente" if c.get("skipped") else
-                       "error" if c["errors"] and not c["results"] else
-                       "parcial" if c["errors"] else "ok")
+        if c["skip"] and not c["results"]:
+            c["status"], c["motivo"] = "omitido", c["skip"]
+        elif c["errors"] and not c["results"]:
+            c["status"], c["motivo"] = "fallido", "; ".join(dict.fromkeys(c["motivos"]))[:400]
+        else:
+            c["status"] = "ejecutado"
+            extra = []
+            if c["errors"]:
+                extra.append(f"{c['errors']} error(es): " + "; ".join(dict.fromkeys(c["motivos"]))[:300])
+            if c["skip"]:
+                extra.append("parcial: " + c["skip"])
+            if c["sin_fuente"]:
+                extra.append(f"{c['sin_fuente']} resultado(s) descartado(s) por no tener source_url")
+            c["motivo"] = "; ".join(extra)
+        if c["status"] != "ejecutado" and c["sin_fuente"]:
+            c["motivo"] += f"; {c['sin_fuente']} resultado(s) descartado(s) por no tener source_url"
+        c.pop("motivos"), c.pop("skip")
 
     images = collect_images(job_dir, rows, meta)
     generated = str(job.get("generated") or "")
@@ -308,7 +364,8 @@ def build_data(job_dir: Path, job: dict[str, Any]) -> dict[str, Any]:
                 "severities": {k: sev.get(k, 0) for k in SEV_RANK},
                 "thumbnail": images[0]["id"] if images else None,
                 "seed": seed["key"] if seed else None,
-                "errors": len(errs), "total": len(real)},
+                "errors": sum(c["errors"] for c in cov.values()), "total": len(real),
+                "sin_fuente": sum(c["sin_fuente"] for c in cov.values())},
         "sections": [{"id": i, "title": t, "count": sec_counts[i]} for i, t in SECTIONS],
         "entities": sorted(entities.values(), key=lambda e: (e["depth"], e["type"], e["value"])),
         "findings": findings,

@@ -240,8 +240,15 @@ def norm_score(score: float | None) -> float:
     return round(max(0.0, min(s, 100.0)), 1)
 
 
-def band(score: float) -> str:
-    return "alta" if score >= 80 else "media" if score >= 50 else "baja"
+def thresholds(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Umbrales del consenso: ``config.DEFAULTS['face']`` sobre-escrito por ``cfg['face']``."""
+    from .core.config import DEFAULTS
+    return {**DEFAULTS["face"], **((cfg or {}).get("face") or {})}
+
+
+def band(score: float, cfg: dict[str, Any] | None = None) -> str:
+    t = thresholds(cfg)
+    return "alta" if score >= t["banda_alta"] else "media" if score >= t["banda_media"] else "baja"
 
 
 def dedupe(matches: Iterable[Match]) -> list[dict[str, Any]]:
@@ -266,8 +273,12 @@ def dedupe(matches: Iterable[Match]) -> list[dict[str, Any]]:
     return out
 
 
-def consensus(matches: Iterable[Match]) -> list[dict[str, Any]]:
-    """Clústeres por dominio; dentro, páginas de origen. 2+ proveedores = alta, 1 = baja."""
+def consensus(matches: Iterable[Match], cfg: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+    """Clústeres por dominio; dentro, páginas de origen.
+
+    Banda alta con ``consenso_min_proveedores`` o más proveedores (config ``face``), baja si no.
+    """
+    minimo = int(thresholds(cfg)["consenso_min_proveedores"])
     clusters: dict[str, dict[str, Any]] = {}
     for e in dedupe(matches):
         c = clusters.setdefault(e["dominio"], {"dominio": e["dominio"], "proveedores": set(),
@@ -275,7 +286,7 @@ def consensus(matches: Iterable[Match]) -> list[dict[str, Any]]:
         c["proveedores"] |= e["proveedores"]
         c["score"] = max(c["score"], e["score"])
         c["paginas"].append({
-            "source_page": e["url"], "score": e["score"], "banda_score": band(e["score"]),
+            "source_page": e["url"], "score": e["score"], "banda_score": band(e["score"], cfg),
             "proveedores": sorted(e["proveedores"]),
             "titulos": sorted({m.get("title", "") for m in e["matches"]} - {""}),
             "match_urls": sorted({m["match_url"] for m in e["matches"] if m.get("match_url")}),
@@ -283,7 +294,7 @@ def consensus(matches: Iterable[Match]) -> list[dict[str, Any]]:
     res = []
     for c in clusters.values():
         c["proveedores"] = sorted(c["proveedores"])
-        c["banda"] = "alta" if len(c["proveedores"]) >= 2 else "baja"
+        c["banda"] = "alta" if len(c["proveedores"]) >= minimo else "baja"
         c["paginas"].sort(key=lambda p: p["score"], reverse=True)
         res.append(c)
     res.sort(key=lambda c: (c["banda"] != "alta", -c["score"]))
@@ -484,7 +495,8 @@ for _n, _env in (("pimeyes", "PIMEYES_KEY"), ("facecheck", "FACECHECK_KEY"), ("l
 
 
 # ── cobertura y job ────────────────────────────────────────────────────
-def search(crop: bytes, full: bytes, names: Iterable[str]) -> dict[str, Any]:
+def search(crop: bytes, full: bytes, names: Iterable[str],
+           cfg: dict[str, Any] | None = None) -> dict[str, Any]:
     """Ejecuta los proveedores pedidos. Nunca lanza: cada fallo es un ``skipped`` con motivo."""
     cobertura: dict[str, dict[str, Any]] = {}
     matches: list[Match] = []
@@ -508,7 +520,7 @@ def search(crop: bytes, full: bytes, names: Iterable[str]) -> dict[str, Any]:
         cobertura[name] = {"estado": "used", "coincidencias": len(got)}
     skipped = any(c["estado"] == "skipped" for c in cobertura.values())
     return {"estado": "partial" if skipped else "ok", "cobertura": cobertura,
-            "clusters": consensus(matches)}
+            "clusters": consensus(matches, cfg)}
 
 
 def manual_links(path: str | Path) -> list[dict[str, str]]:

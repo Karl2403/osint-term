@@ -164,7 +164,8 @@ def _fold(s: str) -> str:
     return " ".join("".join(c for c in s if not unicodedata.combining(c)).casefold().split())
 
 
-def _person_from(cands: list[tuple[str, str, str]], origin: str) -> Entity | None:
+def _person_from(cands: list[tuple[str, str, str]], origin: str,
+                 cfg: dict[str, Any] | None = None) -> Entity | None:
     if not cands:
         return None
     name = cands[0][0]
@@ -186,21 +187,25 @@ def _person_from(cands: list[tuple[str, str, str]], origin: str) -> Entity | Non
         edges.append({"tipo": "same_as", "de": key, "a": f"person:{alt}",
                       "justificacion": f"'{alt}' contiene el nombre completo '{name}'"})
     support = len(pages) or 1
+    provs = sorted({f.split(":", 1)[0] for f, _ in mine} & set(face.PROVIDERS))
+    firme = len(provs) >= int(face.thresholds(cfg)["nombre_min_proveedores"])
     return Entity(E.PERSON, name, depth=1, source="face.pivot", meta={
-        "candidata": True, "apoyo_paginas": support,
+        "candidata": not firme, "apoyo_paginas": support,
+        "proveedores": provs, "afirmada": firme,
+        "etiqueta": "identidad probable" if firme else "candidato",
         "fuentes": sorted({f for f, _ in mine}), "aristas": edges,
     })
 
 
-def build_person(raw_html: str, source_page: str) -> Entity | None:
+def build_person(raw_html: str, source_page: str, cfg: dict[str, Any] | None = None) -> Entity | None:
     """Entidad person candidata del crudo (página o respuesta de proveedor), o None."""
     try:
-        return _person_from(_candidates(raw_html or "", source_page), source_page or "crudo")
+        return _person_from(_candidates(raw_html or "", source_page), source_page or "crudo", cfg)
     except Exception:  # noqa: BLE001
         return None
 
 
-def person_from_raws(raws: list[tuple[str, str]]) -> Entity | None:
+def person_from_raws(raws: list[tuple[str, str]], cfg: dict[str, Any] | None = None) -> Entity | None:
     """Une los candidatos de varios crudos ``(texto, origen)`` en una sola entidad."""
     cands: list[tuple[str, str, str]] = []
     for raw, origin in raws:
@@ -212,7 +217,7 @@ def person_from_raws(raws: list[tuple[str, str]]) -> Entity | None:
     for n, _, pg in cands:
         support[n].add(face.canonical_url(pg) if pg else "")
     cands.sort(key=lambda o: (-len(support[o[0]]), o[0]))
-    return _person_from(cands, ", ".join(o for _, o in raws))
+    return _person_from(cands, ", ".join(o for _, o in raws), cfg)
 
 
 # ── filtro de figura pública (único sitio) ─────────────────────────────
@@ -456,7 +461,7 @@ def stage(res: dict[str, Any], args: Any) -> dict[str, Any]:
         raws = saved_raws(crop) if crop else []
         cl_docs = [(f"<title>{escape(t)}</title>", p["source_page"])
                    for c in res.get("clusters", []) for p in c["paginas"] for t in p["titulos"] or [""]]
-        person = person_from_raws(raws + cl_docs)
+        person = person_from_raws(raws + cl_docs, getattr(args, "cfg", None))
         if person is None:
             cfg["cobertura"]["persona"] = {"estado": "skipped", "motivo": "sin nombre candidato"}
             return {"persona": None, "pivotes": {"hallazgos": [], "cobertura": cfg["cobertura"]}}

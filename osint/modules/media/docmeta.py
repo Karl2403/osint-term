@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import re
 import zipfile
 from pathlib import Path
+from typing import Any
 
 from ...core.models import E, Entity, Result, Sev, result
 from ...core.registry import module
@@ -40,24 +42,20 @@ def _office(path: Path) -> dict:
 def _pdf(path: Path) -> dict:
     from pypdf import PdfReader
     r = PdfReader(str(path))
-    data = {k.lstrip("/"): str(v)[:300] for k, v in (r.metadata or {}).items()}
+    data: dict[str, Any] = {k.lstrip("/"): str(v)[:300] for k, v in (r.metadata or {}).items()}
     data["paginas"] = len(r.pages)
     data["cifrado"] = r.is_encrypted
-    try:
+    with contextlib.suppress(Exception):
         xmp = r.xmp_metadata
         if xmp is not None:
             for attr in ("dc_creator", "pdf_producer", "xmp_creator_tool"):
                 val = getattr(xmp, attr, None)
                 if val:
                     data[f"xmp:{attr}"] = str(val)[:300]
-    except Exception:  # noqa: BLE001
-        pass
     text = ""
-    try:
+    with contextlib.suppress(Exception):
         for p in r.pages[:5]:
             text += (p.extract_text() or "") + "\n"
-    except Exception:  # noqa: BLE001
-        pass
     data["_texto"] = text[:20000]
     return data
 

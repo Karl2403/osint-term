@@ -67,7 +67,7 @@ async def run(ent: Entity, http, cfg) -> list[Result]:
 
     async def probe(path: str, sev: Sev, rx: str) -> None:
         async with sem:
-            st, hdrs, body = await http.get(f"{base}{path}", quiet=True, retries=0)
+            st, _hdrs, body = await http.get(f"{base}{path}", quiet=True, retries=0)
         if st != 200 or not body or body == notfound:
             return
         if not re.search(rx, body[:20000]):

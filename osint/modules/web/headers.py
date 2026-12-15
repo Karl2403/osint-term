@@ -45,7 +45,7 @@ async def run(ent: Entity, http, cfg) -> list[Result]:
         return [result(M, "web", ent, "Sin servicio web accesible (https/http)")]
     low = {k.lower(): v for k, v in headers.items()}
     title = ""
-    m = re.search(r"<title[^>]*>(.*?)</title>", body or "", re.S | re.I)
+    m = re.search(r"<title[^>]*>(.*?)</title>", body or "", re.DOTALL | re.IGNORECASE)
     if m:
         title = " ".join(unescape(m.group(1)).split())[:120]
     out = [result(M, "web", ent, f"HTTP {status} · {title or 'sin título'}",
@@ -59,11 +59,11 @@ async def run(ent: Entity, http, cfg) -> list[Result]:
         out.append(result(M, "web", ent, f"Alojamiento/CDN: {', '.join(hosting)}", kind="finding",
                           severity=Sev.INFO, confidence=90,
                           note="Servicio que sirve la web; con CDN la IP real del servidor queda oculta."))
-    gen = re.search(r'<meta[^>]+name=["\']generator["\'][^>]+content=["\']([^"\']+)', body or "", re.I)
+    gen = re.search(r'<meta[^>]+name=["\']generator["\'][^>]+content=["\']([^"\']+)', body or "", re.IGNORECASE)
     if gen:
         out.append(result(M, "web", ent, f"Tecnología (meta generator): {gen.group(1)[:80]}",
                           kind="finding", severity=Sev.LOW, confidence=90))
-    techs = [name for name, rx in BODY_TECH.items() if re.search(rx, body or "", re.I)]
+    techs = [name for name, rx in BODY_TECH.items() if re.search(rx, body or "", re.IGNORECASE)]
     if techs:
         out.append(result(M, "web", ent, f"Tecnologías detectadas: {', '.join(techs)}",
                           kind="finding", severity=Sev.INFO, data={"tech": techs}, confidence=75))
@@ -97,7 +97,7 @@ async def run(ent: Entity, http, cfg) -> list[Result]:
                     "Facebook": r"facebook\.com/[\w.-]{3,}", "Instagram": r"instagram\.com/[\w.]{2,}",
                     "X/Twitter": r"(?:twitter|x)\.com/[\w]{2,}", "YouTube": r"youtube\.com/(?:@|c/|channel/)[\w-]+",
                     "TikTok": r"tiktok\.com/@[\w.]+", "GitHub": r"github\.com/[\w-]{2,}"}.items():
-        links = sorted(set(re.findall(rx, body or "", re.I)))[:3]
+        links = sorted(set(re.findall(rx, body or "", re.IGNORECASE)))[:3]
         for link in links:
             if any(x in link.lower() for x in ("/sharer", "/share", "/intent", "/plugins", "/tr?")):
                 continue

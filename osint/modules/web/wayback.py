@@ -19,13 +19,13 @@ INTERESTING = (".sql", ".bak", ".zip", ".tar", ".gz", ".env", ".log", ".conf", "
 
 @module("wayback", "web", (E.DOMAIN,), "URLs históricas en Internet Archive (CDX)", max_depth=0)
 async def run(ent: Entity, http, cfg) -> list[Result]:
-    url = ("https://web.archive.org/cdx/search/cdx?url={d}&matchType=domain&output=json"
-           "&fl=original,timestamp,statuscode&limit=1500").format(d=ent.value)
+    url = (f"https://web.archive.org/cdx/search/cdx?url={ent.value}&matchType=domain&output=json"
+           "&fl=original,timestamp,statuscode&limit=1500")
     try:
         status, _, text = await asyncio.wait_for(
             http.get(url, timeout=TRY_TIMEOUT, quiet=True, retries=RETRIES, backoff=BACKOFF),
             timeout=BUDGET)
-    except asyncio.TimeoutError:
+    except TimeoutError:
         return [result(M, "web", ent, f"Internet Archive no respondió en {BUDGET:.0f} s",
                        kind="error")]
     if status != 200 or not text.strip().startswith("["):

@@ -11,9 +11,9 @@ from .models import E, Entity
 from .util import is_public_ip
 
 PATTERNS = {
-    E.EMAIL: re.compile(r"\b[\w.+-]{1,64}@[\w-]+(?:\.[\w-]+)*\.[a-z]{2,24}\b", re.I),
+    E.EMAIL: re.compile(r"\b[\w.+-]{1,64}@[\w-]+(?:\.[\w-]+)*\.[a-z]{2,24}\b", re.IGNORECASE),
     E.IP: re.compile(r"(?<![\d.])(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?![\d.])"),
-    E.DOMAIN: re.compile(r"\b(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}\b", re.I),
+    E.DOMAIN: re.compile(r"\b(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}\b", re.IGNORECASE),
 }
 
 SKIP_DOMAINS = {"example.com", "example.org", "localhost", "schema.org", "w3.org",

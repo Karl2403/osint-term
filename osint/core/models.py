@@ -111,7 +111,7 @@ class Entity:
         return v
 
     @classmethod
-    def maybe(cls, t: E, v: Any, **kw: Any) -> "Entity | None":
+    def maybe(cls, t: E, v: Any, **kw: Any) -> Entity | None:
         """Entidad o None si el valor no es válido (no lanza excepción)."""
         try:
             return cls(t, str(v), **kw)

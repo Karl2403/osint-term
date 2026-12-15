@@ -85,8 +85,8 @@ SENSITIVE = NAME_FIELDS | {"BodySerialNumber", "SerialNumber", "InternalSerialNu
                            "CameraSerialNumber", "LensSerialNumber", "HostComputer",
                            "CreatorWorkEmail", "CiEmailWork", "CreatorWorkTelephone", "CiTelWork",
                            "CreatorAddress", "CiAdrExtadr"}
-EMAIL_RX = re.compile(r"[\w.+-]{1,64}@[\w-]+(?:\.[\w-]+)*\.[a-z]{2,24}", re.I)
-URL_RX = re.compile(r"https?://[^\s\"'<>]+", re.I)
+EMAIL_RX = re.compile(r"[\w.+-]{1,64}@[\w-]+(?:\.[\w-]+)*\.[a-z]{2,24}", re.IGNORECASE)
+URL_RX = re.compile(r"https?://[^\s\"'<>]+", re.IGNORECASE)
 PHONE_RX = re.compile(r"\+?\d[\d\s().-]{7,}\d")
 NOISE = re.compile(r"(?i)\b(copyright|all rights reserved|todos los derechos reservados|"
                     r"derechos reservados|photo(?:graph)? by|foto(?:grafía)? de|by)\b|[©®℗]|"
@@ -123,7 +123,7 @@ def _xmp(raw) -> dict:
         out.setdefault(f"XMP:{tag}", val.strip())
     for tag, val in re.findall(r'\b[\w-]+:([\w-]+)="([^"]{1,300})"', raw):
         out.setdefault(f"XMP:{tag}", val.strip())
-    for tag, body in re.findall(r"<[\w-]+:([\w-]+)>\s*<rdf:(?:Seq|Bag|Alt)>(.*?)</rdf:", raw, re.S):
+    for tag, body in re.findall(r"<[\w-]+:([\w-]+)>\s*<rdf:(?:Seq|Bag|Alt)>(.*?)</rdf:", raw, re.DOTALL):
         items = [i.strip() for i in re.findall(r"<rdf:li[^>]*>([^<]+)</rdf:li>", body) if i.strip()]
         if items:
             out[f"XMP:{tag}"] = ", ".join(items)[:300]
@@ -144,11 +144,11 @@ def _pillow(path: Path) -> tuple[dict, tuple[float, float] | None]:
             elif isinstance(v, (str, int, float)) and k not in ("exif", "icc_profile"):
                 tags[f"info:{k}"] = str(v)[:300]
         exif = im.getexif()
-        for k, v in exif.items():
-            tags[ExifTags.TAGS.get(k, str(k))] = v
+        for tag_id, v in exif.items():
+            tags[ExifTags.TAGS.get(tag_id, str(tag_id))] = v
         try:
-            for k, v in exif.get_ifd(EXIF_IFD).items():
-                tags[ExifTags.TAGS.get(k, str(k))] = v
+            for tag_id, v in exif.get_ifd(EXIF_IFD).items():
+                tags[ExifTags.TAGS.get(tag_id, str(tag_id))] = v
         except (KeyError, AttributeError):
             pass
         try:
@@ -178,7 +178,7 @@ def _pillow(path: Path) -> tuple[dict, tuple[float, float] | None]:
 
 def _exiftool(path: Path) -> tuple[dict, tuple[float, float] | None]:
     raw = subprocess.run(["exiftool", "-j", "-n", "-a", "-G1", str(path)],
-                         capture_output=True, text=True, timeout=60).stdout
+                         check=False, capture_output=True, text=True, timeout=60).stdout
     tags = (json.loads(raw or "[{}]") or [{}])[0]
     tags = {k: (", ".join(map(str, v)) if isinstance(v, list) else str(v))[:300]
             for k, v in tags.items()
@@ -187,6 +187,8 @@ def _exiftool(path: Path) -> tuple[dict, tuple[float, float] | None]:
     def pick(name: str) -> float | None:
         val = tags.get(f"Composite:{name}") or next(
             (v for k, v in tags.items() if k.endswith(f":{name}")), None)
+        if val is None:
+            return None
         try:
             f = float(val)
         except (TypeError, ValueError):

@@ -28,7 +28,7 @@ async def run(ent: Entity, http, cfg) -> list[Result]:
         out.append(result(M, "url", ent, f"No se pudo abrir la URL: {type(exc).__name__}", kind="error"))
     if r is not None:
         chain = [str(h.url) for h in r.history] + [str(r.url)]
-        m = re.search(r"<title[^>]*>(.*?)</title>", r.text[:200000], re.S | re.I)
+        m = re.search(r"<title[^>]*>(.*?)</title>", r.text[:200000], re.DOTALL | re.IGNORECASE)
         title = " ".join(unescape(m.group(1)).split())[:120] if m else ""
         out.append(result(M, "url", ent, f"HTTP {r.status_code} · {title or 'sin título'}"
                                          + (f" · {len(r.history)} redirección(es)" if r.history else ""),
@@ -40,7 +40,7 @@ async def run(ent: Entity, http, cfg) -> list[Result]:
         if final_host and final_host != host:
             out.append(result(M, "url", ent, f"Destino final en otro dominio: {final_host}",
                               kind="finding", severity=Sev.LOW, confidence=90))
-        if re.search(r"type=[\"']password", r.text[:200000], re.I):
+        if re.search(r"type=[\"']password", r.text[:200000], re.IGNORECASE):
             out.append(result(M, "url", ent, "La página pide una contraseña", kind="finding",
                               severity=Sev.LOW, note="Si el dominio no es el oficial, puede ser phishing."))
         host = final_host or host

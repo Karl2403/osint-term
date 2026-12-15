@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import socket
 import ssl
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from ...core.models import E, Entity, Result, Sev, result
 from ...core.registry import module
@@ -16,12 +16,17 @@ def _grab(host: str, port: int = 443) -> dict:
     ctx = ssl.create_default_context()
     ctx.check_hostname = False
     ctx.verify_mode = ssl.CERT_NONE
-    with socket.create_connection((host, port), timeout=8) as sock:
-        with ctx.wrap_socket(sock, server_hostname=host) as s:
-            der = s.getpeercert(binary_form=True)
-            version = s.version()
+    with (
+        socket.create_connection((host, port), timeout=8) as sock,
+        ctx.wrap_socket(sock, server_hostname=host) as s,
+    ):
+        der = s.getpeercert(binary_form=True)
+        version = s.version()
+    if der is None:
+        raise ssl.SSLError("el servidor no presentó certificado")
     # Decodificar con verificación desactivada: usamos el decodificador interno de ssl
-    import tempfile, os
+    import os
+    import tempfile
     pem = ssl.DER_cert_to_PEM_cert(der)
     with tempfile.NamedTemporaryFile("w", suffix=".pem", delete=False) as fh:
         fh.write(pem)
@@ -34,9 +39,11 @@ def _grab(host: str, port: int = 443) -> dict:
     # ¿Es válido para un cliente normal?
     try:
         vctx = ssl.create_default_context()
-        with socket.create_connection((host, port), timeout=8) as sock:
-            with vctx.wrap_socket(sock, server_hostname=host):
-                info["valid"] = True
+        with (
+            socket.create_connection((host, port), timeout=8) as sock,
+            vctx.wrap_socket(sock, server_hostname=host),
+        ):
+            info["valid"] = True
     except ssl.SSLCertVerificationError as exc:
         info["valid"] = False
         info["verify_error"] = exc.verify_message
@@ -55,12 +62,12 @@ async def run(ent: Entity, http, cfg) -> list[Result]:
         return []   # conexión directa: no se usa con proxy/Tor para no filtrar la IP
     try:
         info = await asyncio.wait_for(asyncio.to_thread(_grab, ent.value), 25)
-    except (OSError, asyncio.TimeoutError, ssl.SSLError, ValueError):
+    except (TimeoutError, OSError, ssl.SSLError, ValueError):
         return []
     subject, issuer = _name(info.get("subject")), _name(info.get("issuer"))
     sans = [v for k, v in info.get("subjectAltName", ()) if k == "DNS"]
-    not_after = datetime.strptime(info["notAfter"], "%b %d %H:%M:%S %Y %Z").replace(tzinfo=timezone.utc)
-    days = (not_after - datetime.now(timezone.utc)).days
+    not_after = datetime.strptime(info["notAfter"], "%b %d %H:%M:%S %Y %Z").replace(tzinfo=UTC)
+    days = (not_after - datetime.now(UTC)).days
     out = [result(M, "web", ent, f"Certificado de {issuer.get('organizationName') or issuer.get('commonName')}"
                                  f" · CN={subject.get('commonName')} · caduca en {days} días · {info.get('tls_version')}",
                   kind="finding", confidence=95,

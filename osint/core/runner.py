@@ -25,7 +25,7 @@ COHOSTED = {"ip.internetdb", "ip.shodan", "ip.censys"}
 # Se registran una sola vez por módulo como "skipped" con el motivo.
 DEGRADED = re.compile(r"no disponible|sin respuesta|no respondió|límite|cuota|tiempo agotado|"
                       r"sin conexión|sin datos|HTTP \d|Ninguna fuente|no se pudo abrir|"
-                      r"CDX|sin MX|puerto 25", re.I)
+                      r"CDX|sin MX|puerto 25", re.IGNORECASE)
 
 
 class Runner:
@@ -119,7 +119,7 @@ class Runner:
                 out = await asyncio.wait_for(mod.handler(ent, self.http, self.cfg),
                                              timeout=self.module_timeout)
                 return [r for r in (out or []) if isinstance(r, Result)]
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 return [result(mod.id, mod.category, ent,
                                f"tiempo agotado ({self.module_timeout:.0f}s)", kind="error")]
             except FetchError as exc:
@@ -188,9 +188,9 @@ class Runner:
                     left = self.max_seconds - (time.time() - self.started)
                 try:
                     if left is not None and left <= 0:
-                        raise asyncio.TimeoutError
+                        raise TimeoutError
                     await asyncio.wait_for(asyncio.gather(*jobs), left)
-                except asyncio.TimeoutError:
+                except TimeoutError:
                     self._emit(result("core.runner", "core", level[0],
                                       f"Presupuesto de tiempo ({self.max_seconds:.0f}s) agotado: "
                                       "informe con lo obtenido hasta ahora",

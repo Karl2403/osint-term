@@ -3,9 +3,11 @@ from __future__ import annotations
 import asyncio
 import importlib
 import inspect
+import logging
+from collections.abc import Callable
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 from urllib.parse import quote
 
 from ...core.models import E, Entity, Result, Sev, result
@@ -15,6 +17,7 @@ from ...core.util import load_json, parse_json
 M = "email.holehe"
 PER_CHECK_TIMEOUT = 20.0
 PARALLEL = 20
+log = logging.getLogger(__name__)
 
 
 @lru_cache(maxsize=1)
@@ -37,7 +40,8 @@ def holehe_checks() -> tuple[Callable[..., Any], ...]:
         name = "holehe.modules." + ".".join(f.relative_to(base).with_suffix("").parts)
         try:
             mod = importlib.import_module(name)
-        except Exception:  # noqa: BLE001 — un módulo roto de holehe no debe tumbar el resto
+        except Exception as exc:  # noqa: BLE001 — un módulo roto de holehe no debe tumbar el resto
+            log.debug("módulo holehe roto %s: %s", name, exc)
             continue
         fn = getattr(mod, f.stem, None)
         if inspect.iscoroutinefunction(fn):

@@ -135,7 +135,11 @@ def _candidates(raw: str, source_page: str) -> list[tuple[str, str, str]]:
     for n, _, pg in occ:
         support[n].add(face.canonical_url(pg) if pg else "")
     seen: set[tuple[str, str, str]] = set()
-    uniq = [o for o in occ if not (o in seen or seen.add(o))]
+    uniq = []
+    for o in occ:
+        if o not in seen:
+            seen.add(o)
+            uniq.append(o)
     return sorted(uniq, key=lambda o: (-len(support[o[0]]), o[0]))
 
 
@@ -146,7 +150,12 @@ def extract_name(raw_html: str) -> list[tuple[str, str]]:
     except Exception:  # noqa: BLE001
         return []
     seen: set[tuple[str, str]] = set()
-    return [(n, f) for n, f, _ in cands if not ((n, f) in seen or seen.add((n, f)))]
+    out = []
+    for n, f, _ in cands:
+        if (n, f) not in seen:
+            seen.add((n, f))
+            out.append((n, f))
+    return out
 
 
 # ── entidad ────────────────────────────────────────────────────────────

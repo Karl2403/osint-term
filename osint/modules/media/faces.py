@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import tempfile
 from pathlib import Path
+from types import SimpleNamespace
 
 from ...core.models import E, Entity, Result, Sev, result
 from ...core.registry import module
@@ -27,11 +28,7 @@ def _pipeline(path: str, depth: int, budget: int) -> dict:
     else:
         res.update({"estado": "ok", "cobertura": {}, "clusters": []})
 
-    class Args:
-        pass
-
-    a = Args()
-    a.depth, a.budget, a.offline = depth, budget, False
+    a = SimpleNamespace(depth=depth, budget=budget, offline=False)
     res.update(face_pivot.stage(res, a))
     return res
 

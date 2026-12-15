@@ -50,7 +50,7 @@ class _Collect(HTMLParser):
             self._in = a
             self.scripts.append(a)
         for k in ("src", "href", "data", "poster", "srcset", "action"):
-            if k in a and a[k]:
+            if a.get(k):
                 self.res.append((tag, k, a[k]))
 
     def handle_endtag(self, tag):
@@ -67,11 +67,11 @@ def _external_resources(html: str) -> list[str]:
     p = _Collect()
     p.feed(html)
     for tag, attr, v in p.res:
-        if re.match(r"^\s*(https?:)?//", v, re.I):
+        if re.match(r"^\s*(https?:)?//", v, re.IGNORECASE):
             bad.append(f"<{tag} {attr}={v}>")
-    for m in re.finditer(r"url\(\s*['\"]?\s*(https?:)?//", html, re.I):
+    for m in re.finditer(r"url\(\s*['\"]?\s*(https?:)?//", html, re.IGNORECASE):
         bad.append(m.group(0))
-    for m in re.finditer(r"@import\s", html, re.I):
+    for m in re.finditer(r"@import\s", html, re.IGNORECASE):
         bad.append(m.group(0))
     for pat in ("fetch(", "XMLHttpRequest", "WebSocket(", "EventSource(", "sendBeacon", "importScripts"):
         if pat in html:
@@ -160,7 +160,7 @@ def test_abre_sin_red(demo_html):
            "--proxy-server=127.0.0.1:9", "--host-resolver-rules=MAP * ~NOTFOUND",
            "--virtual-time-budget=3000", "--dump-dom", out.resolve().as_uri()]
     try:
-        dom = subprocess.run(cmd, capture_output=True, text=True, timeout=90).stdout
+        dom = subprocess.run(cmd, check=False, capture_output=True, text=True, timeout=90).stdout
     except subprocess.TimeoutExpired:
         pytest.skip("navegador headless no responde")
     if not dom.strip():
@@ -170,5 +170,5 @@ def test_abre_sin_red(demo_html):
         assert f'id="s-{sid}"' in dom
     assert dom.count("<canvas") == 2                       # mapa y grafo
     assert len(re.findall(r'<img[^>]+src="data:image/jpeg', dom)) >= 2
-    visible = re.sub(r"<script\b.*?</script>", "", dom, flags=re.S)
+    visible = re.sub(r"<script\b.*?</script>", "", dom, flags=re.DOTALL)
     assert "Error al maquetar" not in visible and "no está disponible" not in visible

@@ -185,7 +185,15 @@ async def execute(args) -> int:
         if not args.no_html:
             try:
                 from .report.informe import build as build_informe
-                written.insert(0, build_informe(str(reporter.dir)))
+                html_out = build_informe(str(reporter.dir))
+                written.insert(0, html_out)
+                if args.pdf:
+                    from .report.pdf import build_pdf, is_skipped
+                    res = build_pdf(html_out, html_out.with_suffix(".pdf"))
+                    if is_skipped(res):
+                        console.print(f"[yellow]{escape(res)}[/yellow]")
+                    else:
+                        written.insert(1, Path(res))
             except Exception as exc:  # noqa: BLE001
                 console.print(f"[yellow]no se pudo generar el informe visual: {exc}[/yellow]")
         if args.graph:
@@ -255,6 +263,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--no-cache", action="store_true", help="no usar la caché de respuestas")
     p.add_argument("--no-harvest", action="store_true", help="no extraer entidades de los textos")
     p.add_argument("--no-html", action="store_true")
+    p.add_argument("--pdf", action="store_true", help="genera también el .pdf junto al .html")
     p.add_argument("-q", "--quiet", action="store_true", help="mostrar solo hallazgos medios o superiores")
     p.add_argument("--graph", choices=["dot", "graphml", "json", "mermaid", "neo4j"])
     p.add_argument("--config", help="YAML de configuración adicional")
@@ -315,7 +324,7 @@ def main(argv: list[str] | None = None) -> int:
         return 130
 
 
-__all__ = ["detect", "main", "render", "explain"]
+__all__ = ["detect", "explain", "main", "render"]
 
 if __name__ == "__main__":
     sys.exit(main())

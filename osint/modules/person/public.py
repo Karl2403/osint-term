@@ -108,16 +108,16 @@ async def run(ent: Entity, http, cfg) -> list[Result]:
                           note="Coincidencia por nombre: puede ser un homónimo; verifica antes de atribuir."))
 
     for lang in ("es", "en"):
-        for r in parse_wikipedia(data[f"wikipedia_{lang}"], name, lang):
+        for r in parse_wikipedia(data[f"wikipedia_{lang}"] or {}, name, lang):
             emit(f"Wikipedia ({lang}): {r['titulo']}", r["url"], r, conf=60)
-    for r in parse_wikidata(data["wikidata"], name):
+    for r in parse_wikidata(data["wikidata"] or {}, name):
         emit(f"Wikidata {r['id']}: {r['descripcion'] or r['etiqueta']}", r["url"], r, conf=60)
-    for r in parse_openalex(data["openalex"], name):
+    for r in parse_openalex(data["openalex"] or {}, name):
         emit(f"OpenAlex: {r['nombre']} · {r['trabajos']} trabajos"
              + (f" · {', '.join(r['instituciones'])}" if r["instituciones"] else ""), r["url"], r)
-    for r in parse_orcid(data["orcid"], name):
+    for r in parse_orcid(data["orcid"] or {}, name):
         emit(f"ORCID {r['orcid']}: {r['nombre']}", r["url"], r)
-    for r in parse_github(data["github"]):
+    for r in parse_github(data["github"] or {}):
         emit(f"GitHub (mismo nombre): @{r['usuario']}", r["url"], r, Sev.INFO, 35)
     if not out:
         out.append(result(M, "person", ent, "Sin coincidencias en fuentes abiertas por nombre",

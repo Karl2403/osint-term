@@ -8,10 +8,10 @@ from ...core.models import E, Entity, Result, Sev, result
 from ...core.registry import module
 
 M = "person.search"
-LINK = re.compile(r"<a[^>]+href=[\"']([^\"']+)[\"'][^>]*class=['\"]result-link['\"][^>]*>(.*?)</a>", re.S)
-SNIPPET = re.compile(r"<td class=['\"]result-snippet['\"]>(.*?)</td>", re.S)
-HTML_LINK = re.compile(r'<a[^>]+class="result__a"[^>]+href="([^"]+)"[^>]*>(.*?)</a>', re.S)
-HTML_SNIPPET = re.compile(r'<a[^>]+class="result__snippet"[^>]*>(.*?)</a>', re.S)
+LINK = re.compile(r"<a[^>]+href=[\"']([^\"']+)[\"'][^>]*class=['\"]result-link['\"][^>]*>(.*?)</a>", re.DOTALL)
+SNIPPET = re.compile(r"<td class=['\"]result-snippet['\"]>(.*?)</td>", re.DOTALL)
+HTML_LINK = re.compile(r'<a[^>]+class="result__a"[^>]+href="([^"]+)"[^>]*>(.*?)</a>', re.DOTALL)
+HTML_SNIPPET = re.compile(r'<a[^>]+class="result__snippet"[^>]*>(.*?)</a>', re.DOTALL)
 
 
 def _clean(url: str) -> str:

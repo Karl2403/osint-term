@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import smtplib
 import uuid
 
@@ -22,10 +23,8 @@ def _rcpt(mx: str, emails: list[str]) -> list[int | str]:
             code, _ = s.rcpt(e)
             codes.append(code)
     finally:
-        try:
+        with contextlib.suppress(Exception):
             s.quit()
-        except Exception:  # noqa: BLE001
-            pass
     return codes
 
 
@@ -36,7 +35,7 @@ async def run(ent: Entity, http, cfg) -> list[Result]:
     mx = [m for m in await query(domain, "MX") if m != NXDOMAIN]
     if not mx:
         return [result(M, "email", ent, "sin MX: no se puede verificar", kind="error")]
-    host = sorted(mx, key=lambda m: int(m.split()[0]) if m.split()[0].isdigit() else 99)[0]
+    host = min(mx, key=lambda m: int(m.split()[0]) if m.split()[0].isdigit() else 99)
     host = host.split()[-1].rstrip(".")
     fake = f"{uuid.uuid4().hex[:14]}@{domain}"
     try:

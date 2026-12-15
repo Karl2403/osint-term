@@ -11,7 +11,7 @@ from osint.cli import build_parser, detect
 from osint.core import config
 from osint.core.extract import harvest
 from osint.core.graph import Graph
-from osint.core.models import E, Entity, Result, Sev, result
+from osint.core.models import E, Entity, Sev, result
 from osint.core.registry import REGISTRY, load_modules, module, select
 from osint.core.runner import Runner
 from osint.core.util import base_domain, in_scope, is_public_ip

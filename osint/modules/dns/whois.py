@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from ...core.models import E, Entity, Result, Sev, result
 from ...core.registry import module
@@ -26,7 +26,7 @@ def _date(s: str | None) -> datetime | None:
     if not s:
         return None
     try:
-        return datetime.fromisoformat(s.replace("Z", "+00:00"))
+        return datetime.fromisoformat(s)
     except ValueError:
         return None
 
@@ -72,7 +72,7 @@ async def run(ent: Entity, http, cfg) -> list[Result]:
                   kind="finding", data=info, confidence=95,
                   source=f"https://lookup.icann.org/en/lookup?name={ent.value}")]
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     if created:
         age = (now - created).days
         if age < 180:

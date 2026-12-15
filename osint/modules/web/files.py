@@ -31,7 +31,7 @@ async def run(ent: Entity, http, cfg) -> list[Result]:
                           note="Las rutas 'Disallow' señalan zonas que el dueño no quiere indexar "
                                "(paneles, staging, backups…).", confidence=95))
         interesting = [d for d in dis if re.search(r"admin|backup|old|test|dev|staging|private|"
-                                                   r"api|config|login|panel|intranet|\.sql|\.bak", d, re.I)]
+                                                   r"api|config|login|panel|intranet|\.sql|\.bak", d, re.IGNORECASE)]
         if interesting:
             out.append(result(M, "web", ent, f"robots.txt revela rutas sensibles: {', '.join(interesting[:8])}",
                               kind="finding", severity=Sev.MED, data={"rutas": interesting},

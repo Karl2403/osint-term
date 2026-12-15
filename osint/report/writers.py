@@ -91,10 +91,11 @@ class Reporter:
         s = self.summary()
         lines = [f"# Informe OSINT — `{self.target}`", "",
                  f"- Generado: {time.strftime('%Y-%m-%d %H:%M')}",
-                 f"- Perfil: {self.meta.get('profile', '-')} · profundidad "
-                 f"{self.meta.get('depth', '-')} · modo {'pasivo' if self.meta.get('safe', True) else 'activo'}",
-                 f"- Resultados: {s['total']} · errores de módulos: {s['errors']} · "
-                 f"duración: {s['duration_s']} s", "",
+                 (f"- Perfil: {self.meta.get('profile', '-')} · profundidad "
+                  f"{self.meta.get('depth', '-')} · modo "
+                  f"{'pasivo' if self.meta.get('safe', True) else 'activo'}"),
+                 (f"- Resultados: {s['total']} · errores de módulos: {s['errors']} · "
+                  f"duración: {s['duration_s']} s"), "",
                  "| Crítico | Alto | Medio | Bajo | Info |", "|---|---|---|---|---|",
                  "| " + " | ".join(str(s["severities"][k]) for k in
                                   ("critical", "high", "medium", "low", "info")) + " |",
@@ -145,10 +146,11 @@ class Reporter:
                 r["entity"]["value"], {"value": r["entity"]["value"], "module": r["module"],
                                        "title": r["title"], "source": r.get("source")})
         order = list(labels.values())
-        entities = {k: list(entities[k].values())
-                    for k in sorted(entities, key=lambda k: order.index(k) if k in order else 99)}
+        entities_out: dict[str, list[dict]] = {
+            k: list(entities[k].values())
+            for k in sorted(entities, key=lambda k: order.index(k) if k in order else 99)}
         html = env.get_template("report.html.j2").render(
-            fichas=fichas, entities=entities,
+            fichas=fichas, entities=entities_out,
             target=self.target, rows=self._sorted(), errors=self._errors(),
             summary=self.summary(), meta=self.meta,
             generated=time.strftime("%Y-%m-%d %H:%M"))

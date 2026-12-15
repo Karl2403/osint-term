@@ -14,8 +14,10 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8.0", "ruff", "mypy", "coverage", "pip-audit"]
+dev = ["pytest>=8.0", "ruff", "mypy", "coverage", "pip-audit", "types-PyYAML", "types-networkx"]
 email = ["holehe>=1.61"]
+# PDF: Chromium headless vía Playwright (usa el chromium del sistema); alternativas: weasyprint, wkhtmltopdf
+pdf = ["playwright>=1.40"]
 # OpenCV 5 saca los Haar cascades del paquete principal
 face = ["opencv-python-headless>=4.8,<5", "numpy>=1.26"]
 
@@ -28,3 +30,7 @@ include = ["osint*"]
 
 [tool.setuptools.package-data]
 osint = ["data/*.json", "data/wordlists/*", "report/templates/*.j2"]
+
+[[tool.mypy.overrides]]
+module = ["holehe", "holehe.*"]
+ignore_missing_imports = true

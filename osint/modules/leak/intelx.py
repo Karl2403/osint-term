@@ -21,11 +21,11 @@ async def run(ent: Entity, http, cfg) -> list[Result]:
             break
     else:
         return [result(M, "leak", ent, f"Intelligence X rechazó la búsqueda (HTTP {status})", kind="error")]
-    records = []
+    records: list[dict] = []
     for _ in range(6):
         await asyncio.sleep(2)
-        st, res = await http.json_status("GET", f"{base}/intelligent/search/result?id={data['id']}&limit=50",
-                                         headers=hdrs, use_cache=False)
+        _st, res = await http.json_status("GET", f"{base}/intelligent/search/result?id={data['id']}&limit=50",
+                                          headers=hdrs, use_cache=False)
         if isinstance(res, dict):
             records.extend(res.get("records") or [])
             if res.get("status") in (1, 2):

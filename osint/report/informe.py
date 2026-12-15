@@ -10,6 +10,7 @@ import hashlib
 import html
 import io
 import json
+import math
 import re
 import time
 import unicodedata
@@ -58,7 +59,7 @@ def slug(v: str, n: int = 60) -> str:
 
 def section_of(module: str) -> str:
     for pre, sec in _MODULE_SECTION:
-        if module == pre or module.startswith(pre + ".") or module.startswith(pre + "_"):
+        if module == pre or module.startswith((pre + ".", pre + "_")):
             return sec
     return "evidencias"
 
@@ -75,7 +76,7 @@ def _num(v: Any) -> float | None:
         f = float(v)
     except (TypeError, ValueError):
         return None
-    return f if f == f and abs(f) != float("inf") else None
+    return f if not math.isnan(f) and not math.isinf(f) else None
 
 
 # ── carga del job ───────────────────────────────────────────────────────
@@ -110,18 +111,18 @@ def load_job(job_dir: Path) -> dict[str, Any]:
 def image_data_uri(path: Path) -> dict[str, Any] | None:
     try:
         from PIL import Image, ImageOps
-        with Image.open(path) as im:
-            im = ImageOps.exif_transpose(im)
-            if im.mode not in ("RGB", "L"):
-                bg = Image.new("RGB", im.size, (255, 255, 255))
-                rgba = im.convert("RGBA")
+        with Image.open(path) as im0:
+            img: Image.Image = ImageOps.exif_transpose(im0) or im0
+            if img.mode not in ("RGB", "L"):
+                bg = Image.new("RGB", img.size, (255, 255, 255))
+                rgba = img.convert("RGBA")
                 bg.paste(rgba, mask=rgba.split()[-1])
-                im = bg
-            im = im.convert("RGB")
-            im.thumbnail((MAX_SIDE, MAX_SIDE), Image.LANCZOS)
+                img = bg
+            img = img.convert("RGB")
+            img.thumbnail((MAX_SIDE, MAX_SIDE), Image.Resampling.LANCZOS)
             buf = io.BytesIO()
-            im.save(buf, "JPEG", quality=JPEG_Q, optimize=False, progressive=False)
-            w, h = im.size
+            img.save(buf, "JPEG", quality=JPEG_Q, optimize=False, progressive=False)
+            w, h = img.size
     except Exception:  # noqa: BLE001 — imagen ilegible: se omite, el informe sigue
         return None
     raw = buf.getvalue()
@@ -176,9 +177,9 @@ def _find_geo(d: Any, depth: int = 0) -> dict[str, float] | None:
         g["heading"] = None if h is None else round(h % 360, 2)
         return g
     for k in sorted(d):
-        g = _find_geo(d[k], depth + 1)
-        if g:
-            return g
+        found = _find_geo(d[k], depth + 1)
+        if found:
+            return found
     return None
 
 
@@ -190,7 +191,8 @@ def _entity(e: dict) -> dict[str, Any]:
 
 
 def _provider(r: dict) -> str:
-    d = r.get("data") if isinstance(r.get("data"), dict) else {}
+    raw = r.get("data")
+    d: dict[str, Any] = raw if isinstance(raw, dict) else {}
     p = d.get("provider") or d.get("engine") or r.get("module", "")
     return str(p)
 

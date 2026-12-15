@@ -25,7 +25,7 @@ HTTP_PORTS = {80, 8000, 8080, 8888, 9000, 3000, 5000}
 async def _probe(ip: str, port: int, timeout: float):
     try:
         reader, writer = await asyncio.wait_for(asyncio.open_connection(ip, port), timeout)
-    except (OSError, asyncio.TimeoutError):
+    except (TimeoutError, OSError):
         return None
     banner = ""
     try:
@@ -33,13 +33,13 @@ async def _probe(ip: str, port: int, timeout: float):
             writer.write(f"HEAD / HTTP/1.0\r\nHost: {ip}\r\n\r\n".encode())
             await writer.drain()
         banner = (await asyncio.wait_for(reader.read(256), 2.0)).decode("latin-1", "ignore").strip()
-    except (OSError, asyncio.TimeoutError):
+    except (TimeoutError, OSError):
         pass
     finally:
         writer.close()
         try:
             await asyncio.wait_for(writer.wait_closed(), 1.0)
-        except (OSError, asyncio.TimeoutError):
+        except (TimeoutError, OSError):
             pass
     return port, banner
 

@@ -100,7 +100,7 @@ async def run(ent: Entity, http, cfg) -> list[Result]:
                       kind="finding", severity=Sev.LOW if clean else Sev.INFO,
                       data={"por_fuente": per_source, "activos": sorted(alive),
                             "sin_resolver": dead[:300],
-                            "nota": "solo se resuelven los primeros %d" % MAX_RESOLVE
+                            "nota": f"solo se resuelven los primeros {MAX_RESOLVE}"
                             if len(clean) > MAX_RESOLVE else ""},
                       note="Cada subdominio es una superficie de ataque; los que no resuelven "
                            "son históricos o internos.", confidence=85))

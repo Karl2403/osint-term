@@ -10,7 +10,7 @@ import networkx as nx
 
 class Graph:
     def __init__(self) -> None:
-        self.g = nx.MultiDiGraph()
+        self.g: nx.MultiDiGraph = nx.MultiDiGraph()
 
     def add_entity(self, ent, module: str) -> None:
         if ent.key in self.g:
@@ -36,7 +36,7 @@ class Graph:
     def export(self, out: Path, fmt: str = "dot") -> Path:
         out.parent.mkdir(parents=True, exist_ok=True)
         if fmt == "dot":
-            g = nx.MultiDiGraph()
+            g: nx.MultiDiGraph = nx.MultiDiGraph()
             for n, d in self.g.nodes(data=True):
                 g.add_node(f'"{n}"', label='"' + str(d.get("value", n))[:60].replace('"', "'").replace("\\", "/") + '"', type=d.get("type", ""))
             for u, v, d in self.g.edges(data=True):

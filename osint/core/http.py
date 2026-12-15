@@ -113,7 +113,7 @@ class Http:
 
         try:
             host = httpx.URL(url).host or "?"
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             if quiet:
                 return 0, {}, ""
             raise FetchError(f"URL no válida: {url}") from exc

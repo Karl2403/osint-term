@@ -28,22 +28,29 @@ async def run(ent: Entity, http, cfg) -> list[Result]:
         return [result(M, "phone", ent, f"número no válido: {exc}", kind="error")]
     valid = phonenumbers.is_valid_number(num)
     e164 = phonenumbers.format_number(num, phonenumbers.PhoneNumberFormat.E164)
+    internacional = phonenumbers.format_number(num, phonenumbers.PhoneNumberFormat.INTERNATIONAL)
+    nacional = phonenumbers.format_number(num, phonenumbers.PhoneNumberFormat.NATIONAL)
+    pais: str | None = geocoder.country_name_for_number(num, "es")
+    zona: str | None = geocoder.description_for_number(num, "es")
+    region_code: str | None = phonenumbers.region_code_for_number(num)
+    operadora: str | None = carrier.name_for_number(num, "es")
+    tipo = TYPES.get(phonenumbers.number_type(num), "desconocido")
     data = {
         "valido": valid,
         "posible": phonenumbers.is_possible_number(num),
         "e164": e164,
-        "internacional": phonenumbers.format_number(num, phonenumbers.PhoneNumberFormat.INTERNATIONAL),
-        "nacional": phonenumbers.format_number(num, phonenumbers.PhoneNumberFormat.NATIONAL),
-        "pais": geocoder.country_name_for_number(num, "es"),
-        "zona": geocoder.description_for_number(num, "es"),
-        "region": phonenumbers.region_code_for_number(num),
-        "operadora_original": carrier.name_for_number(num, "es"),
-        "tipo": TYPES.get(phonenumbers.number_type(num), "desconocido"),
+        "internacional": internacional,
+        "nacional": nacional,
+        "pais": pais,
+        "zona": zona,
+        "region": region_code,
+        "operadora_original": operadora,
+        "tipo": tipo,
         "zonas_horarias": list(timezone.time_zones_for_number(num)),
     }
     out = [result(M, "phone", ent,
-                  f"{data['internacional']} · {data['pais'] or '?'} {('· ' + data['zona']) if data['zona'] and data['zona'] != data['pais'] else ''}"
-                  f"· {data['tipo']} · {data['operadora_original'] or 'operadora ?'}"
+                  f"{internacional} · {pais or '?'} {('· ' + zona) if zona and zona != pais else ''}"
+                  f"· {tipo} · {operadora or 'operadora ?'}"
                   + ("" if valid else " · NO VÁLIDO"),
                   kind="finding", severity=Sev.LOW if valid else Sev.MED, data=data, confidence=90,
                   note="La operadora es la original del rango: el número pudo portarse a otra.")]
@@ -51,14 +58,14 @@ async def run(ent: Entity, http, cfg) -> list[Result]:
     links = {
         "WhatsApp": f"https://wa.me/{digits}",
         "Telegram": f"https://t.me/+{digits}",
-        "Google": f"https://www.google.com/search?q={quote_plus(chr(34) + data['nacional'] + chr(34) + ' OR ' + chr(34) + e164 + chr(34))}",
+        "Google": f"https://www.google.com/search?q={quote_plus(chr(34) + nacional + chr(34) + ' OR ' + chr(34) + e164 + chr(34))}",
         "Listas de spam (ListaSpam)": f"https://www.listaspam.com/busca.php?Telefono={digits[-9:]}",
         "Tellows": f"https://www.tellows.es/num/{digits[-9:]}",
-        "Truecaller": f"https://www.truecaller.com/search/{(data['region'] or 'es').lower()}/{digits[len(str(num.country_code)):]}",
+        "Truecaller": f"https://www.truecaller.com/search/{(region_code or 'es').lower()}/{digits[len(str(num.country_code)):]}",
         "Sync.me": f"https://sync.me/search/?number={digits}",
         "Signal": f"https://signal.me/#p/{e164}",
         "Búsqueda en redes (Google)": "https://www.google.com/search?q=" + quote_plus(
-            f'"{data["internacional"]}" OR "{data["nacional"]}" site:facebook.com OR site:linkedin.com OR site:instagram.com'),
+            f'"{internacional}" OR "{nacional}" site:facebook.com OR site:linkedin.com OR site:instagram.com'),
     }
     for name, url in links.items():
         out.append(result(M, "phone", ent, f"Comprobar en {name}", source=url, confidence=50))

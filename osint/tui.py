@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import logging
 import os
 import shutil
 import subprocess
@@ -31,6 +33,7 @@ from .core.runner import Runner
 from .report.writers import Reporter
 
 console = Console()
+log = logging.getLogger(__name__)
 
 BANNER = r"""
    ____  _____ _____ _   _ _______   _______ ______ _____  __  __
@@ -91,12 +94,13 @@ def open_file(path: Path) -> None:
         if "microsoft" in os.uname().release.lower() and shutil.which("wslview"):
             subprocess.Popen(["wslview", str(path)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         elif "microsoft" in os.uname().release.lower() and shutil.which("explorer.exe"):
-            win = subprocess.run(["wslpath", "-w", str(path)], capture_output=True, text=True).stdout.strip()
+            win = subprocess.run(["wslpath", "-w", str(path)], check=False,
+                                 capture_output=True, text=True).stdout.strip()
             subprocess.Popen(["explorer.exe", win], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         else:
             webbrowser.open(path.resolve().as_uri())
-    except Exception:  # noqa: BLE001
-        pass
+    except Exception as exc:  # noqa: BLE001
+        log.debug("no se pudo abrir %s: %s", path, exc)
     console.print(f"[dim]Informe: {path}[/dim]")
 
 
@@ -326,10 +330,8 @@ def after_scan(reporter: Reporter, graph: Graph, results: list) -> str:
         elif action == "g":
             p = graph.export(reporter.dir / "graph.mermaid", "mermaid")
             for fmt in ("graphml", "json"):
-                try:
+                with contextlib.suppress(Exception):
                     graph.export(reporter.dir / f"graph.{fmt}", fmt)
-                except Exception:  # noqa: BLE001
-                    pass
             text = p.read_text(encoding="utf-8")
             console.print(text if len(text) < 6000 else text[:6000] + "\n…")
             console.print(f"[dim]Grafos guardados en {reporter.dir} (mermaid, graphml, json). "
@@ -398,9 +400,9 @@ def scan_flow(categories: tuple[str, ...], only: set[str] | None = None,
         skip = {k: v for k, v in skip.items() if k in only}
 
     lines = [f"[bold]Objetivo:[/bold] {escape(ent.value)}  [dim]({TYPE_HELP.get(ent.type.value)})[/dim]",
-             f"[bold]Perfil:[/bold] {profile} · profundidad {cfg['depth']} · "
-             f"{'pasivo' if cfg['safe'] else '[orange1]ACTIVO[/orange1]'} · "
-             f"máx. {cfg['max_entities']} entidades",
+             (f"[bold]Perfil:[/bold] {profile} · profundidad {cfg['depth']} · "
+              f"{'pasivo' if cfg['safe'] else '[orange1]ACTIVO[/orange1]'} · "
+              f"máx. {cfg['max_entities']} entidades"),
              f"[bold]Módulos iniciales:[/bold] {len(mods)} — [dim]{', '.join(m.id for m in mods)}[/dim]"]
     if skip:
         lines.append("[bold]Omitidos:[/bold] [dim]" + "; ".join(f"{k} ({v})" for k, v in sorted(skip.items()))
@@ -470,4 +472,4 @@ def run_tui() -> int:
         return 130
 
 
-__all__ = ["run_tui", "menu", "catalogue"]
+__all__ = ["catalogue", "menu", "run_tui"]

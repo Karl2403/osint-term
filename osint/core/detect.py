@@ -18,7 +18,7 @@ from .models import E, Entity
 
 IMAGE_EXT = {".jpg", ".jpeg", ".png", ".webp", ".tif", ".tiff", ".heic", ".gif", ".bmp"}
 DOC_EXT = {".pdf", ".docx", ".xlsx", ".pptx", ".odt", ".ods", ".odp", ".docm", ".xlsm"}
-# Se pueden forzar con --type. CERT queda fuera hasta la fase 7 (ver docs/decisiones/0003).
+# Se pueden forzar con --type. CERT queda fuera hasta la fase 7 (ver docs/decisiones/0005).
 TYPE_NAMES = {t.value: t for t in E if t is not E.CERT}
 CONFIRMAR_BAJO = 60
 

@@ -56,6 +56,8 @@ class Entity:
 
     def __post_init__(self) -> None:
         self.value = self.normalize(self.type, self.value)
+        if self.type is E.DOMAIN:
+            self.meta.setdefault("host_original", self.value)
 
     @staticmethod
     def normalize(t: E, v: str) -> str:
@@ -69,7 +71,7 @@ class Entity:
         if t is E.CIDR:
             return str(ipaddress.ip_network(v, strict=False))
         if t is E.DOMAIN:
-            v = v.lower().rstrip(".").removeprefix("*.").removeprefix("www.")
+            v = v.lower().rstrip(".").removeprefix("*.")
             try:
                 v = v.encode("idna").decode("ascii")
             except UnicodeError:
@@ -120,7 +122,10 @@ class Entity:
 
     @property
     def key(self) -> str:
-        return f"{self.type.value}:{self.value}"
+        """Identidad de la entidad. Los dominios se comparan sin ``www.``: ``www.x.com`` y ``x.com``
+        son la misma entidad aunque ``value`` conserve el host original."""
+        v = self.value.removeprefix("www.") if self.type is E.DOMAIN else self.value
+        return f"{self.type.value}:{v}"
 
     @property
     def host(self) -> str | None:

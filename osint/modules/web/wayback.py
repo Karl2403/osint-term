@@ -10,23 +10,35 @@ from ...core.registry import module
 
 M = "web.wayback"
 # El CDX tarda entre 7 y 36 s en responder la misma consulta (medido 2026-12-10).
-# 2 intentos × 40 s + 2 s de espera = 82 s como máximo, dentro del presupuesto de 90 s.
-# Ver docs/decisiones/0001-wayback-presupuesto.md.
-TRY_TIMEOUT, RETRIES, BACKOFF, BUDGET = 40.0, 1, (2.0,), 90.0
+# Presupuesto = 60 % de module_timeout (90 s con los 150 s por defecto); cada intento recibe lo que
+# queda tras las esperas, con tope de 40 s. Ver docs/decisiones/0001-wayback-presupuesto.md.
+# TODO(ADR 0004): sin ``collapse=urlkey`` por 0001. Si test_wayback_latencia_collapse (network)
+# mide < 15 s con collapse en tres ejecuciones seguidas, abrir el ADR 0004 y activarlo.
+RETRIES, BACKOFF = 1, (2.0,)
+BUDGET_FRACTION, TRY_CAP = 0.6, 40.0
+
+
+def presupuesto(cfg: dict) -> tuple[float, float]:
+    """(timeout por intento, presupuesto total) derivados de ``module_timeout``."""
+    budget = float(cfg.get("module_timeout", 150)) * BUDGET_FRACTION
+    per_try = (budget - sum(BACKOFF[:RETRIES])) / (RETRIES + 1)
+    return max(1.0, min(TRY_CAP, per_try)), budget
 INTERESTING = (".sql", ".bak", ".zip", ".tar", ".gz", ".env", ".log", ".conf", ".config", ".old",
                ".xls", ".xlsx", ".doc", ".docx", ".pdf", ".csv", ".json", ".xml", ".yml", ".key")
 
 
 @module("wayback", "web", (E.DOMAIN,), "URLs históricas en Internet Archive (CDX)", max_depth=0)
 async def run(ent: Entity, http, cfg) -> list[Result]:
-    url = (f"https://web.archive.org/cdx/search/cdx?url={ent.value}&matchType=domain&output=json"
+    try_timeout, budget = presupuesto(cfg)
+    base = ent.value.removeprefix("www.")      # matchType=domain con www. solo vería ese subárbol
+    url = (f"https://web.archive.org/cdx/search/cdx?url={base}&matchType=domain&output=json"
            "&fl=original,timestamp,statuscode&limit=1500")
     try:
         status, _, text = await asyncio.wait_for(
-            http.get(url, timeout=TRY_TIMEOUT, quiet=True, retries=RETRIES, backoff=BACKOFF),
-            timeout=BUDGET)
+            http.get(url, timeout=try_timeout, quiet=True, retries=RETRIES, backoff=BACKOFF),
+            timeout=budget)
     except TimeoutError:
-        return [result(M, "web", ent, f"Internet Archive no respondió en {BUDGET:.0f} s",
+        return [result(M, "web", ent, f"Internet Archive no respondió en {budget:.0f} s",
                        kind="error")]
     if status != 200 or not text.strip().startswith("["):
         return [result(M, "web", ent, f"Internet Archive no respondió (HTTP {status})", kind="error")]
@@ -56,9 +68,9 @@ async def run(ent: Entity, http, cfg) -> list[Result]:
             files.append(f"https://web.archive.org/web/{ts}/{original}")
 
     for host in sorted(hosts):
-        if host != ent.value:
+        if host != base:
             e = Entity.maybe(E.DOMAIN, host)
-            if e and (e.value == ent.value or e.value.endswith("." + ent.value)):
+            if e and (e.value == base or e.value.endswith("." + base)):
                 out.append(result(M, "web", ent, f"Host histórico: {e.value}", kind="entity",
                                   entity=e, confidence=70))
     if params:
@@ -74,5 +86,5 @@ async def run(ent: Entity, http, cfg) -> list[Result]:
     out.append(result(M, "web", ent, f"{len(rows)} URLs archivadas"
                                      + (f" ({min(years)}–{max(years)})" if years else ""),
                       data={"total": len(rows), "por_año": dict(sorted(years.items()))},
-                      source=f"https://web.archive.org/web/*/{ent.value}*"))
+                      source=f"https://web.archive.org/web/*/{base}*"))
     return out

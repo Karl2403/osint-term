@@ -14,7 +14,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8.0", "ruff", "mypy", "coverage", "pip-audit", "types-PyYAML", "types-networkx"]
+dev = ["pytest>=8.0", "ruff", "mypy", "coverage", "pip-audit", "types-PyYAML", "types-networkx", "pip-tools"]
 email = ["holehe>=1.61"]
 # PDF: Chromium headless vía Playwright (usa el chromium del sistema); alternativas: weasyprint, wkhtmltopdf
 pdf = ["playwright>=1.40"]
@@ -36,3 +36,8 @@ osint = ["data/*.json", "data/wordlists/*", "report/templates/*.j2"]
 [[tool.mypy.overrides]]
 module = ["holehe", "holehe.*"]
 ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+# -rs: los tests saltados aparecen con su motivo en la salida, no se tragan en silencio.
+addopts = "-rs -m 'not network'"
+markers = ["network: necesita red real; se excluye por defecto (pytest -m network)"]

@@ -12,8 +12,10 @@ pytest.importorskip("cv2")
 from osint import face, face_pimeyes, face_pivot
 
 FIXTURE = Path(__file__).resolve().parent.parent / "fixtures" / "raw_pimeyes.html"
-captura = pytest.mark.skipif(not FIXTURE.is_file(), reason="falta fixtures/raw_pimeyes.html "
-                             "(python -m osint.face_pimeyes --capture <imagen>)")
+captura = pytest.mark.skipif(
+    not FIXTURE.is_file(),
+    reason="falta fixtures/raw_pimeyes.html: pendiente la tarea «capturar el fixture de PimEyes» "
+           "(osint --pimeyes-login y python -m osint.face_pimeyes --capture <imagen>; ver docs/face.md)")
 
 CARD = ('<div class="result-card"><img src="{t}"><span class="score">{s}</span>'
         '<span class="angle">{a}</span>{link}</div>')
@@ -238,3 +240,23 @@ def test_dhash_9x8_no_sufre_con_desenfoque():
     enc = lambda a: cv2.imencode(".png", a)[1].tobytes()
     d = face.hamming(face.dhash(enc(img)), face.dhash(enc(borroso)))
     assert d <= 16 and face.dhash(b"no imagen") is None
+
+
+def test_media_faces_es_experimental_hasta_tener_captura():
+    from osint.core.registry import REGISTRY, load_modules
+    load_modules()
+    m = REGISTRY["media.faces"]
+    if FIXTURE.is_file():
+        assert not m.experimental, "hay captura real: verifica el parser y quita experimental"
+    else:
+        assert m.experimental and "PimEyes" in m.experimental_motivo
+
+
+def test_resultados_pimeyes_avisan_de_que_no_estan_validados():
+    from osint.modules.media.faces import NO_VALIDADO
+    assert "no está validado" in NO_VALIDADO
+
+
+def test_informe_avisa_de_resultados_experimentales():
+    plantilla = (Path(__file__).resolve().parent.parent / "osint" / "report" / "templates" / "informe.html")
+    assert "Experimental: el parser de PimEyes no está validado" in plantilla.read_text(encoding="utf-8")

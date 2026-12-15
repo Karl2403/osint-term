@@ -23,7 +23,8 @@ load_modules()
 
 # ── modelos ────────────────────────────────────────────────────────────
 def test_normalize():
-    assert Entity(E.DOMAIN, "WWW.Example.COM.").value == "example.com"
+    e = Entity(E.DOMAIN, "WWW.Example.COM.")      # cambio de contrato (fase 0): value conserva www.
+    assert e.value == "www.example.com" and e.key == "domain:example.com"
     assert Entity(E.EMAIL, "Ana@Ejemplo.COM").value == "ana@ejemplo.com"
     assert Entity(E.ASN, "as15169").value == "AS15169"
     assert Entity(E.USERNAME, "@Ana_Lo").value == "ana_lo"

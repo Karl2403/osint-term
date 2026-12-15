@@ -4,14 +4,14 @@ from __future__ import annotations
 import importlib
 import pkgutil
 from collections import defaultdict
-from collections.abc import Awaitable, Callable
+from collections.abc import Callable, Coroutine
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from .models import E
 
-Handler = Callable[..., Awaitable[list]]
+Handler = Callable[..., Coroutine[Any, Any, list]]
 
 
 @dataclass(slots=True)
@@ -26,6 +26,8 @@ class Module:
     args: dict[str, dict[str, Any]] = field(default_factory=dict)
     default_on: bool = True
     max_depth: int | None = None   # None = cualquier profundidad; 0 = solo la semilla
+    experimental: bool = False     # resultados sin validar contra la fuente real (se avisa en catálogo e informe)
+    experimental_motivo: str = ""
 
     @property
     def id(self) -> str:
@@ -39,10 +41,11 @@ _BY_TARGET: dict[E, list[Module]] = defaultdict(list)
 def module(name: str, category: str, targets: tuple[E, ...], description: str = "",
            *, passive: bool = True, requires_keys: tuple[str, ...] = (),
            args: dict[str, dict[str, Any]] | None = None,
-           default_on: bool = True, max_depth: int | None = None) -> Callable[[Handler], Handler]:
+           default_on: bool = True, max_depth: int | None = None,
+           experimental: bool = False, experimental_motivo: str = "") -> Callable[[Handler], Handler]:
     def deco(fn: Handler) -> Handler:
         m = Module(name, category, targets, fn, description, passive,
-                   requires_keys, args or {}, default_on, max_depth)
+                   requires_keys, args or {}, default_on, max_depth, experimental, experimental_motivo)
         if m.id in REGISTRY:
             for t in REGISTRY[m.id].targets:
                 _BY_TARGET[t] = [x for x in _BY_TARGET[t] if x.id != m.id]

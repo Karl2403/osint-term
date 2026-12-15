@@ -40,5 +40,7 @@ async def run(ent: Entity, http, cfg) -> list[Result]:
         u = Entity.maybe(E.USERNAME, alias)
         if u:
             out.append(result(M, "email", ent, f"Posible alias reutilizado: {u.value}",
-                              kind="entity", entity=u, confidence=40))
+                              kind="entity", entity=u, confidence=65,
+                              source=f"finding:{out[0].id}", source_kind="derived",
+                              note="Alias inferido del local-part del correo, no observado en ninguna fuente."))
     return out

@@ -1,0 +1,81 @@
+# Estado y plan — osint-term
+
+Fecha: 2026-12-15. Lectura previa a la fase 0. **Sin código escrito; espera tu visto bueno a este fichero.**
+
+## Lo que he entendido
+
+- Repositorio **ya es git** (29 commits, remoto en GitHub, rama `main`): `git init` de la fase 0 no aplica.
+- Pipeline: `cli.detect()` → `Entity` (dataclass) → `Runner` por niveles (semáforo, alcance por
+  dominio base, `HARVEST_FROM`, `COHOSTED`, regex `DEGRADED`) → `Result` → `Reporter` (jsonl/json/
+  csv/md/html) → `report/informe.py` (esquema `osint-informe/1`, JSON embebido, sin red).
+- Contrato de módulo: `@module(name, category, targets, ...)` + handler async → `list[Result]`.
+- Procedencia ya implementada (`default_source`, `coverage[].sin_fuente`), informe autocontenido y
+  determinista, módulo de caras (`face.py`, `face_pivot.py`, `face_pimeyes.py`) con consenso.
+- Medido hoy: **149 tests en verde, 2 saltados; cobertura de `osint/` = 51 %** (no el 36 % de la
+  auditoría: el código de caras y el informe han subido el número). `tui.py` 0 %, `cli.py` 40 %.
+  Esa cifra es el suelo de la regla 4 («global nunca por debajo de la actual»).
+- 42 módulos registrados; las 10 claves vacías hacen que sus módulos queden `skipped`.
+
+## Decisiones confirmadas (2026-12-15)
+
+1. **Fase 5 íntegra** (FaceCheck.ID, Lenso, Search4Faces, consenso, puntuación 0-100 con desglose,
+   `--face` en el runner). Se deroga `docs/auditoria.md` §8: el ADR 0003 «Revisión de alcance:
+   reconocimiento facial y puntuación de identidad» y la marca de §8 como superada van **en el
+   mismo commit, al abrir la fase 5**, no antes. Se mantiene el pivote por nombre solo para figuras
+   públicas verificables. PimEyes: fixtures grabados y `@pytest.mark.network`; hoy **no existe
+   ninguna captura real** (ver tests saltados), así que la fase 5 empieza por grabarla.
+2. **`web.wayback`:** sin `collapse` (ADR 0001); presupuesto derivado de `module_timeout`; TODO en el
+   módulo y test `@pytest.mark.network` que mide la latencia con y sin `collapse=urlkey`. Si en tres
+   ejecuciones seguidas el CDX responde en < 15 s, ADR 0004 y cambio. No bloquea.
+3. **Auto:** solo con TTY y confirmación; sin TTY, `passive`. `--yes` fuerza `auto` sin preguntar;
+   `--yes` sin TTY es error si no se pasó `--active` o `-p`.
+4. **`detect`:** 30 casos como tabla parametrizada `(entrada, tipo, confianza, motivo)`; `--type`
+   gana siempre. Reglas explícitas y con test propio:
+   - hex de 40 con prefijo `0x` → crypto, nunca hash;
+   - hex de 32/40/64 sin prefijo → hash, confianza 50, motivo «alfabeto hex»;
+   - un token sin punto, espacio ni `@` → username, no dominio;
+   - con espacio y 2+ tokens alfabéticos → person;
+   - una ruta que existe en disco gana a todo; la extensión sola no basta (si no existe, error);
+   - confianza y motivo obligatorios en todo retorno, también en error.
+5. **Sin `git init`.** Fase 0 conserva CI, lockfile, Docker y pre-commit.
+6. **Cobertura (regla 4):** suelo global 51 % medido, ≥ 85 % en código nuevo, nunca baja.
+7. **ADR conjunto** (0002 está ocupado por PimEyes; será el siguiente libre) para `pydantic`,
+   `python-dotenv` y `pip-tools`, con la justificación de cada una.
+8. **Ritmo:** fase a fase con tu confirmación al cerrar cada una; dentro de una fase decido lo
+   reversible y lo anoto aquí.
+
+## Tests saltados (2)
+
+Los dos son de `tests/test_face_pimeyes.py`: `test_parse_pimeyes_extrae_caras` y
+`test_parse_pimeyes_sin_sesion_marca_bloqueado`. Se saltan con `skipif` porque falta
+`fixtures/raw_pimeyes.html`: la captura real exige resolver a mano el reto de Cloudflare y entrar
+con `--pimeyes-login`, y no se ha hecho. Mientras tanto el parser de PimEyes no está verificado
+contra el sitio real (los demás tests de PimEyes usan HTML sintético).
+
+## Notas de diseño de la fase 0 (reversibles, decididas)
+
+- `detect` vive en `core/detect.py` y devuelve `Detection(entity, confianza, motivo)`; en error
+  devuelve `entity=None`, confianza 0 y el motivo (la CLI lo convierte en `ValueError` como hoy).
+- `meta["puerto"]` para `host:puerto` y `[v6]:puerto`; `meta["host_original"]` en dominios.
+- `username.enumerate` se rebaja a confianza 40 con `debil: true` cuando no hay `present`/`absent`
+  ni contenido verificado.
+
+## Plan de la fase 0 (rama `fase-0-higiene`)
+
+| Unidad (un commit cada una) | Verificación |
+|---|---|
+| `core/detect.py` con `(Entity, confianza, motivo)` y sus casos; `cli.detect` delega | tests de los casos; confianza < 60 pide confirmación con TTY |
+| `Entity.normalize` conserva `www.` y guarda `meta["host_original"]` | test; revisar `in_scope`/dedupe que dependían de quitarlo |
+| `E.CERT` y `E.SOCIAL`: decisión en ADR (propongo activar `social`, eliminar `cert` si ningún módulo lo usa) | grep de usos |
+| `web.wayback`: presupuesto desde `module_timeout` | test con cliente falso lento |
+| `username.enumerate`: sin `present`/`absent` o contenido verificado → confianza 40 y `debil: true` | test de un `200` genérico |
+| `--keep N` y purga de `out/` | test con directorios temporales |
+| CI (matriz 3.11-3.13), lockfile, `Dockerfile` multi-stage no-root, `.env.example`, `pre-commit` | `ruff`, `mypy`, `pytest` locales; CI no se puede ejecutar aquí |
+
+Aceptación: casos de `detect` en verde; un `200` genérico ya no cuenta como cuenta; los tres
+comandos de verificación en verde; cobertura global ≥ 51 %.
+
+## Fases 1-12
+
+Sin cambios respecto al encargo, salvo lo dicho arriba (fase 5). Las detallaré en este fichero al
+cerrar la anterior.

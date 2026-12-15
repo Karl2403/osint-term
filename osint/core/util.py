@@ -35,7 +35,7 @@ ROLE_ACCOUNTS = {"admin", "info", "contact", "contacto", "support", "soporte", "
 
 def base_domain(name: str) -> str:
     """Dominio registrable aproximado: 'a.b.ejemplo.co.uk' -> 'ejemplo.co.uk'."""
-    parts = name.lower().strip(".").split(".")
+    parts = name.lower().strip(".").removeprefix("www.").split(".")
     if len(parts) <= 2:
         return ".".join(parts)
     if len(parts[-1]) == 2 and parts[-2] in _SECOND_LEVEL:
@@ -44,8 +44,8 @@ def base_domain(name: str) -> str:
 
 
 def in_scope(name: str, roots: set[str]) -> bool:
-    name = name.lower().strip(".")
-    return any(name == r or name.endswith("." + r) for r in roots)
+    name = name.lower().strip(".").removeprefix("www.")
+    return any(name == r or name.endswith("." + r) for r in (x.removeprefix("www.") for x in roots))
 
 
 def is_public_ip(value: str) -> bool:

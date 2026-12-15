@@ -8,7 +8,7 @@ from collections.abc import Callable
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit, urlunsplit
 
 from ...core.models import E, Entity, Result, Sev, result
 from ...core.registry import module
@@ -50,13 +50,27 @@ def holehe_checks() -> tuple[Callable[..., Any], ...]:
 
 
 _HTTP_VERBS = {"get", "post", "head", "put", "patch", "delete", "options", "request"}
+_IGNORED_HOSTS = ("duckduckgo.com",)
+
+
+def endpoint_of(url: Any) -> str | None:
+    """URL http(s) normalizada (sin fragmento, con query) o None si no es un endpoint válido."""
+    if not isinstance(url, str):
+        return None
+    sp = urlsplit(url.strip())
+    host = (sp.hostname or "").lower()
+    if sp.scheme not in ("http", "https") or not host:
+        return None  # data:, about:, relativas…
+    if any(host == h or host.endswith("." + h) for h in _IGNORED_HOSTS) or "anomaly" in sp.path.lower():
+        return None
+    return urlunsplit((sp.scheme, sp.netloc, sp.path, sp.query, ""))
 
 
 class _Recorder:
     """Proxy del cliente httpx que apunta las URLs pedidas (el endpoint que sondea cada check)."""
 
-    def __init__(self, client: Any, urls: list[str]) -> None:
-        self._client, self._urls = client, urls
+    def __init__(self, client: Any, urls: list[str], trace: list[str] | None = None) -> None:
+        self._client, self._urls, self._trace = client, urls, trace
 
     def __getattr__(self, name: str) -> Any:
         attr = getattr(self._client, name)
@@ -64,26 +78,33 @@ class _Recorder:
             return attr
 
         async def call(*args: Any, **kw: Any) -> Any:
-            url = args[1] if name == "request" and len(args) > 1 else (args[0] if args else kw.get("url"))
-            if isinstance(url, str) and url.startswith(("http://", "https://")):
-                self._urls.append(url)
+            if name == "request":
+                url = args[1] if len(args) > 1 else kw.get("url")
+            else:
+                url = args[0] if args else kw.get("url")
+            ep = endpoint_of(url)
+            if ep:
+                self._urls.append(ep)
+                if self._trace is not None:
+                    self._trace.append(ep)
             return await attr(*args, **kw)
         return call
 
 
-async def run_holehe(email: str, client: Any, checks=None) -> dict[str, list]:
+async def run_holehe(email: str, client: Any, checks=None) -> dict[str, Any]:
     """Ejecuta las comprobaciones y clasifica: existe / no existe / limitado / error."""
     checks = holehe_checks() if checks is None else checks
     sem = asyncio.Semaphore(PARALLEL)
     out: list[dict] = []
     errors: list[str] = []
+    trace: list[str] = []
 
     async def one(fn) -> None:
         async with sem:
             mine: list[dict] = []
             urls: list[str] = []
             try:
-                await asyncio.wait_for(fn(email, _Recorder(client, urls), mine), timeout=PER_CHECK_TIMEOUT)
+                await asyncio.wait_for(fn(email, _Recorder(client, urls, trace), mine), timeout=PER_CHECK_TIMEOUT)
             except Exception as exc:  # noqa: BLE001
                 errors.append(f"{getattr(fn, '__name__', '?')}: {type(exc).__name__}")
             for o in mine:
@@ -93,7 +114,8 @@ async def run_holehe(email: str, client: Any, checks=None) -> dict[str, list]:
             out.extend(mine)
 
     await asyncio.gather(*(one(fn) for fn in checks))
-    res: dict[str, list] = {"existe": [], "no_existe": [], "limitado": [], "error": errors}
+    res: dict[str, Any] = {"existe": [], "no_existe": [], "limitado": [], "error": errors,
+                           "ultimo_endpoint": trace[-1] if trace else None}
     for o in out:
         if o.get("rateLimit"):
             res["limitado"].append(o.get("name"))
@@ -108,6 +130,7 @@ async def run_holehe(email: str, client: Any, checks=None) -> dict[str, list]:
 async def run(ent: Entity, http, cfg) -> list[Result]:
     out: list[Result] = []
     checked: list[str] = []
+    last_endpoint: str | None = None
 
     async def probe(site: dict) -> None:
         url = site["url"].format(e=quote(ent.value))
@@ -116,6 +139,8 @@ async def run(ent: Entity, http, cfg) -> list[Result]:
         if status == 0 or status == 429:
             return
         checked.append(site["name"])
+        nonlocal last_endpoint
+        last_endpoint = endpoint_of(url) or last_endpoint
         hit = False
         if site.get("present") and site["present"] in body:
             hit = True
@@ -123,7 +148,8 @@ async def run(ent: Entity, http, cfg) -> list[Result]:
             hit = False
         if hit:
             out.append(result(M, "email", ent, f"Registrado en {site['name']}", kind="finding",
-                              severity=Sev.LOW, source=url, data={"endpoint": url},
+                              severity=Sev.LOW, source=endpoint_of(url), source_kind="url",
+                              data={"endpoint": url},
                               confidence=int(site.get("confidence", 80))))
             if site.get("username_key"):
                 data = parse_json(body) or {}
@@ -138,17 +164,22 @@ async def run(ent: Entity, http, cfg) -> list[Result]:
     if checks:
         r = await run_holehe(ent.value, http.client, checks)
         checked.extend(r["no_existe"])
+        last_endpoint = r["ultimo_endpoint"]
         for o in r["existe"]:
             checked.append(o.get("name", "?"))
             extra = {k: o[k] for k in ("emailrecovery", "phoneNumber", "others", "endpoints") if o.get(k)}
+            endpoint = o.get("endpoint")
+            if not endpoint:  # sin petición registrada no hay recurso que citar: no se inventa
+                extra["motivo_sin_fuente"] = "el check no registró petición"
             out.append(result(M, "email", ent, f"Registrado en {o.get('name')} ({o.get('domain')})",
                               kind="finding", severity=Sev.LOW, data=extra, confidence=80,
-                              source=o.get("endpoint"),
+                              source=endpoint, source_kind="url" if endpoint else "",
                               note="holehe: el formulario de registro o recuperación del servicio "
                                    "indica que el correo ya tiene cuenta."))
         out.append(result(M, "email", ent,
                           f"holehe: {len(r['existe'])} con cuenta de {len(checks)} servicios "
                           f"({len(r['limitado'])} limitaron la consulta, {len(r['error'])} fallaron)",
+                          source=last_endpoint, source_kind="url" if last_endpoint else "",
                           data={"limitados": sorted(map(str, r["limitado"])),
                                 "errores": r["error"][:50]}))
     else:
@@ -172,5 +203,6 @@ async def run(ent: Entity, http, cfg) -> list[Result]:
                                   kind="entity", entity=u, source=item.get("html_url"),
                                   confidence=95))
     out.append(result(M, "email", ent, f"Comprobados {len(checked)} servicios",
+                      source=last_endpoint, source_kind="url" if last_endpoint else "",
                       data={"servicios": sorted(checked)}))
     return out

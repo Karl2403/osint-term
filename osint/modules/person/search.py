@@ -22,6 +22,19 @@ def _clean(url: str) -> str:
     return url
 
 
+async def _attempt(http, method: str, url: str, body_data: str | None, link_rx: re.Pattern[str],
+                   snip_rx: re.Pattern[str]) -> tuple[str, list, list]:
+    """Lanza una consulta. Devuelve (url_consulta, hits, snippets); hits vacío si falló o hubo anomaly."""
+    consulta = url if not body_data else f"{url}?{body_data}"
+    status, _, body = await http.request(
+        method, url, body=body_data, quiet=True, retries=0,
+        headers={"User-Agent": "Mozilla/5.0",
+                 **({"Content-Type": "application/x-www-form-urlencoded"} if body_data else {})})
+    if status == 200 and "anomaly" not in (body or "")[:20000].lower():
+        return consulta, link_rx.findall(body), snip_rx.findall(body)
+    return consulta, [], []
+
+
 @module("search", "person", (E.PERSON, E.USERNAME, E.EMAIL, E.COMPANY, E.PHONE),
         "Búsqueda web (DuckDuckGo) + enlaces a buscadores", max_depth=1)
 async def run(ent: Entity, http, cfg) -> list[Result]:
@@ -36,22 +49,18 @@ async def run(ent: Entity, http, cfg) -> list[Result]:
         except phonenumbers.NumberParseException:
             pass
     out: list[Result] = []
-    hits, snippets = [], []
     attempts = [
         ("GET", f"https://lite.duckduckgo.com/lite/?q={quote(term)}", None, LINK, SNIPPET),
         ("POST", "https://html.duckduckgo.com/html/", f"q={quote_plus(term)}", HTML_LINK, HTML_SNIPPET),
     ]
-    consulta = attempts[0][1]  # URL de la consulta realmente lanzada (la última intentada)
+    consulta: str = ""
+    hits: list = []
+    snippets: list = []
     for method, url, body_data, link_rx, snip_rx in attempts:
-        consulta = url if not body_data else f"{url}?{body_data}"
-        status, _, body = await http.request(
-            method, url, body=body_data, quiet=True, retries=0,
-            headers={"User-Agent": "Mozilla/5.0",
-                     **({"Content-Type": "application/x-www-form-urlencoded"} if body_data else {})})
-        if status == 200 and "anomaly" not in (body or "")[:20000].lower():
-            hits, snippets = link_rx.findall(body), snip_rx.findall(body)
-            if hits:
-                break
+        consulta, hits, snippets = await _attempt(http, method, url, body_data, link_rx, snip_rx)
+        if hits:
+            break
+    # consulta = la última intentada (la que dio resultados, o la segunda si ambas fallaron)
     for i, (url, title) in enumerate(hits[:15]):
         url = _clean(url)
         if not url.startswith("http") or "duckduckgo.com" in url:
@@ -59,13 +68,14 @@ async def run(ent: Entity, http, cfg) -> list[Result]:
         clean = re.sub(r"<[^>]+>", "", unescape(title)).strip()
         snip = re.sub(r"<[^>]+>", "", unescape(snippets[i])).strip() if i < len(snippets) else ""
         out.append(result(M, "person", ent, f"Web: {clean[:90] or url}", kind="finding",
-                          severity=Sev.INFO, source=url, data={"extracto": snip[:300], "consulta": consulta},
+                          severity=Sev.INFO, source=url, source_kind="url",
+                          data={"extracto": snip[:300], "consulta": consulta},
                           confidence=50,
                           note="Resultado de buscador: comprueba que se refiere a tu objetivo."))
     if not hits:
         out.append(result(M, "person", ent,
                           "El buscador limitó la consulta automática: usa los enlaces de búsqueda",
-                          source=consulta, data={"consulta": consulta},
+                          source=consulta, source_kind="url", data={"consulta": consulta},
                           note="Los buscadores bloquean ráfagas de consultas automáticas; "
                                "los enlaces siguientes abren la búsqueda en tu navegador."))
     engines = {
@@ -81,5 +91,6 @@ async def run(ent: Entity, http, cfg) -> list[Result]:
         engines["BOE/BORME"] = f"https://www.google.com/search?q={quote_plus(term + ' site:boe.es')}"
         engines["Documentos"] = f"https://www.google.com/search?q={quote_plus(term + ' filetype:pdf')}"
     for name, url in engines.items():
-        out.append(result(M, "person", ent, f"Buscar en {name}", source=url, confidence=50))
+        out.append(result(M, "person", ent, f"Buscar en {name}", source=consulta, source_kind="url",
+                          data={"enlace": url, "consulta": consulta}, confidence=50))
     return out

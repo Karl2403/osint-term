@@ -29,6 +29,9 @@ class _Client:
     async def get(self, url: str, **kw: Any) -> _Resp:
         return _Resp()
 
+    async def request(self, method: str, url: str, **kw: Any) -> _Resp:
+        return _Resp()
+
 
 async def fakesite(email: str, client: Any, out: list) -> None:
     await client.get("https://fakesite.example/")           # petición previa (cookie/CSRF)
@@ -71,12 +74,42 @@ def test_holehe_positivo_lleva_su_endpoint(tmp_path: Path, monkeypatch: pytest.M
     assert next(c for c in data["coverage"] if c["module"] == "email.holehe")["results"] >= 1
 
 
-def test_holehe_sin_peticion_registrada_no_inventa_fuente(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_holehe_request_con_url_en_kwarg(monkeypatch: pytest.MonkeyPatch) -> None:
+    x = "https://kw.example/api/exists?probe=1#frag"
+
+    async def por_request(email: str, client: Any, out: list) -> None:
+        await client.request("POST", url=x)
+        await client.get("data:text/plain,hola")                       # ignorada
+        await client.get("https://duckduckgo.com/anomaly.js")          # ignorada
+        out.append({"name": "kw", "domain": "kw.example", "exists": True, "rateLimit": False})
+
+    monkeypatch.setattr(holehe, "holehe_checks", lambda: (por_request,))
+    res = asyncio.run(holehe.run(EMAIL, _Http(), {"keys": {}}))
+    pos = next(r for r in res if r.title.startswith("Registrado en kw"))
+    assert pos.source == "https://kw.example/api/exists?probe=1"       # sin fragmento, con query
+    assert pos.source_kind == "url" and pos.data["endpoints"] == [pos.source]
+
+
+def test_holehe_sin_peticion_queda_sin_fuente_y_con_motivo(tmp_path: Path,
+                                                           monkeypatch: pytest.MonkeyPatch) -> None:
     async def sin_red(email: str, client: Any, out: list) -> None:
         out.append({"name": "x", "domain": "x.example", "exists": True, "rateLimit": False})
     monkeypatch.setattr(holehe, "holehe_checks", lambda: (sin_red,))
     res = asyncio.run(holehe.run(EMAIL, _Http(), {"keys": {}}))
-    assert next(r for r in res if r.title.startswith("Registrado en x")).source is None
+    pos = next(r for r in res if r.title.startswith("Registrado en x"))
+    assert pos.source is None and pos.data["motivo_sin_fuente"] == "el check no registró petición"
+    assert not any(r.source == "https://x.example/" for r in res)           # nunca la home
+    data = _to_report(tmp_path, res)
+    assert not any(f["title"].startswith("Registrado en x") for f in data["findings"])
+    assert next(c for c in data["coverage"] if c["module"] == "email.holehe")["sin_fuente"] >= 1
+
+
+def test_holehe_resumen_lleva_endpoint(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(holehe, "holehe_checks", lambda: (fakesite,))
+    res = asyncio.run(holehe.run(EMAIL, _Http(), {"keys": {}}))
+    for prefijo in ("Comprobados", "holehe:"):
+        r = next(r for r in res if r.title.startswith(prefijo))
+        assert r.source == ENDPOINT and r.source_kind == "url"
 
 
 class _Search:
@@ -106,4 +139,16 @@ def test_person_search_resultado_conserva_pagina_y_consulta() -> None:
     res = asyncio.run(search.run(Entity(E.PERSON, "Ana Ruiz"), http, {}))
     hit = next(r for r in res if r.title.startswith("Web:"))
     assert hit.source == "https://example.org/ana"
-    assert hit.data["consulta"] == "https://lite.duckduckgo.com/lite/?q%3D".replace("%3D", "=") + "%22Ana%20Ruiz%22"
+    assert hit.source_kind == "url"
+    assert hit.data["consulta"] == "https://lite.duckduckgo.com/lite/?q=%22Ana%20Ruiz%22"
+
+
+def test_person_search_enlaces_llevan_la_consulta() -> None:
+    http = _Search(429, "")
+    res = asyncio.run(search.run(Entity(E.PERSON, "Ana Ruiz"), http, {}))
+    enlaces = [r for r in res if r.title.startswith("Buscar en")]
+    assert len(enlaces) >= 5
+    consulta = "https://html.duckduckgo.com/html/?q=%22Ana+Ruiz%22"
+    assert all(r.source == consulta and r.source_kind == "url" for r in enlaces)
+    assert all(r.data["enlace"].startswith("https://") for r in enlaces)
+    assert [c[0] for c in http.calls] == ["GET", "POST"]          # dos intentos, vale la última

@@ -35,7 +35,7 @@ Probado en vivo, en modo pasivo y perfil `quick`, contra objetivos reservados pa
 | ip.shodan, ip.censys, ip.abuseipdb, intel.virustotal, leak.intelx, email.breaches (HIBP) | Funciona con clave | Las 10 claves de `keys.yaml` están **vacías**: estos módulos se omiten |
 | email.validate, email.gravatar, email.xposedornot | Funciona | |
 | email.smtp | Sin probar | Activo |
-| **email.holehe** | **Casi un stub** | No usa Holehe: es una reimplementación con **1 único servicio** (Duolingo) en `data/registros.json` |
+| email.holehe | Funciona | Usa la librería holehe real (~120 checks) con `_Recorder`, que apunta el endpoint de cada petición. Sin holehe instalado degrada al catálogo `data/registros.json`. Cada positivo lleva como `source` el último endpoint de su check; sin petición registrada queda sin fuente y con `data.motivo_sin_fuente` |
 | username.enumerate | Funciona | 26 sitios en `data/sites.json`. Sin falsos positivos con un alias inexistente |
 | username.github | Funciona | |
 | phone.info | Funciona | libphonenumber: país, tipo y operadora |
@@ -75,6 +75,15 @@ Pendiente:
 - Los módulos que necesitan clave se omiten **sin dejar rastro en el informe**: solo aparecen
   en `osint --keys`. No hay un estado `skipped` visible.
 - Logs: no hay logs estructurados, solo la salida de `rich` y `results.jsonl`.
+
+Regla de procedencia (informe):
+- Un hallazgo entra al informe solo con `source` válido y `retrieved_at`; el kind (`url`, `local`,
+  `derived`) lo fija el módulo o `core/runner.py::default_source`. Lo demás va a `coverage[].sin_fuente`.
+- `person.search`: `source` es la URL de la consulta realmente lanzada (con `?q=`); si hubo dos
+  intentos, la última. Los hits conservan la página encontrada y añaden `data.consulta`.
+- `email.holehe`: `source` es el endpoint concreto de la última petición del check que dio positivo,
+  nunca la home ni el dominio del servicio. El resumen lleva el último endpoint de la ejecución.
+- Sin URL real, `source=None`: no se rellena. Las filas `error` y `skipped` no llevan `source`.
 
 ## 6. Calidad y tests
 

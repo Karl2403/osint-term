@@ -127,11 +127,11 @@ class Pivotes:
             return Decision("grafo", r, 0, "se registra en el grafo y no se expande")
         if r.activo and not permitir_activo:
             return Decision("activo_no_permitido", r, 0, "regla de módulo activo sin permiso")
-        efectiva = min(confianza, r.confianza_minima)
-        if efectiva < self.umbral:
+        exigida = max(r.confianza_minima, self.umbral)
+        if confianza < exigida:
             return Decision("bajo_umbral", r, 0,
-                            f"confianza {efectiva} < umbral {self.umbral} "
-                            f"(resultado {confianza}, regla {r.confianza_minima})")
+                            f"confianza {confianza} < {exigida} "
+                            f"(regla {r.confianza_minima}, umbral {self.umbral})")
         if profundidad > r.profundidad_maxima:
             return Decision("profundidad", r, 0,
                             f"nivel {profundidad} > profundidad_maxima {r.profundidad_maxima}")

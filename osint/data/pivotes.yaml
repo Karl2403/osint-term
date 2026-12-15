@@ -8,8 +8,9 @@
 #             lista explícita de tipos (nunca un comodín: el harvest ciego es lo que más ruido mete)
 #
 # Campos:
-#   confianza_minima    0-100. Una entidad se expande si min(confianza del resultado, confianza_minima de la
-#                       regla) >= pivotes.umbral_expansion de config (60 por defecto): filtran las dos.
+#   confianza_minima    0-100. Una entidad se expande si la confianza del resultado >= max(confianza_minima de
+#                       la regla, pivotes.umbral_expansion de config; 60 por defecto): la regla puede endurecer
+#                       el umbral global para su par, nunca aflojarlo. `grafo` no se filtra por confianza.
 #   coste               unidades de presupuesto que consume expandir (1 consulta pública barata, 2 API con
 #                       cuota, 5 activo). El runner corta por presupuesto acumulado, no solo por profundidad.
 #   profundidad_maxima  nivel máximo (0 = semilla) en el que la regla puede disparar la expansión.
@@ -60,11 +61,11 @@ reglas:
   - {origen_tipo: email,    modulo: email.validate,   destino_tipo: username, accion: expandir, confianza_minima: 65, coste: 2, profundidad_maxima: 2, activo: false}
   - {origen_tipo: email,    modulo: email.holehe,     destino_tipo: username, accion: expandir, confianza_minima: 60, coste: 2, profundidad_maxima: 2, activo: false}
   - {origen_tipo: email,    modulo: email.gravatar,   destino_tipo: username, accion: expandir, confianza_minima: 60, coste: 2, profundidad_maxima: 2, activo: false}
-  - {origen_tipo: username, modulo: username.github,  destino_tipo: domain,   accion: expandir, confianza_minima: 60, coste: 1, profundidad_maxima: 2, activo: false}
+  - {origen_tipo: username, modulo: username.github,  destino_tipo: domain,   accion: expandir, confianza_minima: 60, coste: 3, profundidad_maxima: 2, activo: false}
   - {origen_tipo: username, modulo: username.github,  destino_tipo: email,    accion: expandir, confianza_minima: 60, coste: 1, profundidad_maxima: 2, activo: false}
 
   # ── Medios / documentos ───────────────────────────────────────────────
-  - {origen_tipo: image,  modulo: media.exif,         destino_tipo: person,   accion: expandir, confianza_minima: 60, coste: 2, profundidad_maxima: 1, activo: false}
+  - {origen_tipo: image,  modulo: media.exif,         destino_tipo: person,   accion: expandir, confianza_minima: 70, coste: 2, profundidad_maxima: 1, activo: false}
   - {origen_tipo: image,  modulo: media.exif,         destino_tipo: email,    accion: expandir, confianza_minima: 60, coste: 1, profundidad_maxima: 1, activo: false}
   - {origen_tipo: image,  modulo: media.exif,         destino_tipo: phone,    accion: expandir, confianza_minima: 60, coste: 1, profundidad_maxima: 1, activo: false}
   - {origen_tipo: image,  modulo: media.exif,         destino_tipo: url,      accion: expandir, confianza_minima: 60, coste: 1, profundidad_maxima: 1, activo: false}

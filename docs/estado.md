@@ -1,6 +1,6 @@
 # Estado y plan — osint-term
 
-Fecha: 2026-12-15. **Fase 0 implementada en la rama `fase-0-higiene`; pendiente de tu confirmación de cierre.**
+Fecha: 2026-12-15. **Fase 0 cerrada (PR #1, squash `dbf485e`). Fase 1 en curso en `fase-1-motor-automatico` (PR #2, borrador).**
 
 ## Lo que he entendido
 
@@ -125,3 +125,27 @@ Decisiones reversibles tomadas:
   y con `--pull=false` no la descarga. Es del runner, no del código. Solución: `act --pull -j verificacion
   -P ubuntu-latest=catthehacker/ubuntu:act-latest` (descarga ~1 GB la primera vez). Decisión: la CI real del
   PR es la fuente de verdad; `act` solo aproxima.
+
+## Fase 1 — motor automático (en curso)
+
+Hecho y con CI verde (3.11/3.12/3.13):
+- `osint/data/pivotes.yaml` (40 reglas) y `osint/core/pivotes.py`: carga validada (tipos, acciones, sin
+  comodín en `cosechar`, regla activa con coste > 0, duplicados rechazados) y `cargar_seguro()` que nunca
+  lanza: un YAML roto deja el motor sin reglas y con un aviso.
+- **Regla de confianza:** se expande si `resultado >= max(confianza_minima de la regla, umbral)`. La
+  fórmula `min(resultado, regla) >= umbral` es equivalente a «resultado ≥ umbral y regla ≥ umbral» y una
+  regla de 70 no exigía nada; la regla puede endurecer el umbral global para su par, nunca aflojarlo.
+  `grafo` no se filtra por confianza (COHOSTED sigue en el grafo con confianza 0).
+- `email.validate`: alias del correo con confianza 65 y procedencia `derived` (`finding:<id>`); roles de
+  correo en `core.util.is_role_account` (ignora `+etiqueta`, mayúsculas y `no_reply`/`no-reply`).
+- `media.exif → person` exige 70 y el módulo descarta marcas, modelos y software (lista y comparación con
+  los propios Make/Model/Software del fichero) antes de emitir la persona.
+- `username.github → domain` cuesta 3; `web.urlscan` `ip → domain` cuesta 1.
+- Sin regla para `ip.ports` y `email.smtp`: no emiten entidades, el presupuesto de pivote no los frena.
+
+Pendiente (en este orden): conectar el runner (decisión por regla, aviso `core.pivote` por par sin regla
+y análisis, presupuesto por coste acumulado, tope de 25 entidades nuevas por nivel y umbral en config),
+precedencia de claves entorno > `.env` > `keys.yaml`, perfil `auto` con confirmación en claro, `--yes`,
+`auto` → `passive` para correos de `FREE_PROVIDERS` sin alcance.
+- Riesgo anotado: con semilla alias no hay `roots` y un dominio descubierto se expande sin alcance; al
+  conectar el runner se limita por coste y por el tope por nivel.

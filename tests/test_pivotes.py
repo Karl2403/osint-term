@@ -24,9 +24,16 @@ def test_resultado_de_confianza_40_sobre_regla_de_90_no_expande(tmp_path):
     assert d.accion == "bajo_umbral" and not d.expande
 
 
-def test_regla_de_confianza_baja_tampoco_expande_aunque_el_resultado_sea_alto(tmp_path):
+def test_regla_floja_no_afloja_el_umbral_global(tmp_path):
     p = _p(tmp_path, [{**BASE, "confianza_minima": 40}])
-    assert p.decidir("dns.subdomains", "domain", "domain", 95, 0, permitir_activo=False).accion == "bajo_umbral"
+    assert p.decidir("dns.subdomains", "domain", "domain", 50, 0, permitir_activo=False).accion == "bajo_umbral"
+    assert p.decidir("dns.subdomains", "domain", "domain", 60, 0, permitir_activo=False).expande
+
+
+def test_regla_estricta_endurece_el_umbral_global(tmp_path):
+    p = _p(tmp_path, [{**BASE, "confianza_minima": 90}])
+    assert p.decidir("dns.subdomains", "domain", "domain", 89, 0, permitir_activo=False).accion == "bajo_umbral"
+    assert p.decidir("dns.subdomains", "domain", "domain", 90, 0, permitir_activo=False).expande
 
 
 def test_ambas_por_encima_del_umbral_expande_y_cobra(tmp_path):
@@ -36,8 +43,9 @@ def test_ambas_por_encima_del_umbral_expande_y_cobra(tmp_path):
 
 
 def test_umbral_configurable(tmp_path):
-    p = _p(tmp_path, [BASE], umbral=30)
+    p = _p(tmp_path, [{**BASE, "confianza_minima": 20}], umbral=30)
     assert p.decidir("dns.subdomains", "domain", "domain", 40, 0, permitir_activo=False).expande
+    assert p.decidir("dns.subdomains", "domain", "domain", 25, 0, permitir_activo=False).accion == "bajo_umbral"
 
 
 def test_profundidad_maxima(tmp_path):
@@ -113,8 +121,8 @@ def test_real_cohosted_son_grafo(real):
 
 
 def test_real_alias_del_correo_pasa_el_umbral(real):
-    d = real.decidir("email.validate", "email", "username", 65, 0, permitir_activo=False)
-    assert d.expande
+    assert real.decidir("email.validate", "email", "username", 65, 0, permitir_activo=False).expande
+    assert real.decidir("email.validate", "email", "username", 64, 0, permitir_activo=False).accion == "bajo_umbral"
 
 
 # ── carga segura y duplicados ───────────────────────────────────────────────
@@ -168,3 +176,22 @@ def test_cargar_seguro_valido_no_avisa():
 
 def test_real_urlscan_ip_dominio_cuesta_uno(real):
     assert real.buscar("web.urlscan", "ip", "domain").coste == 1
+
+
+def test_grafo_no_se_filtra_por_umbral(real):
+    """COHOSTED: confianza 0 con umbral 60 sigue siendo 'grafo', nunca 'bajo_umbral' ni 'sin_regla'."""
+    for m in ("ip.internetdb", "ip.shodan", "ip.censys"):
+        for conf in (0, 10, 59, 100):
+            d = real.decidir(m, "ip", "domain", conf, 0, permitir_activo=False)
+            assert d.accion == "grafo", (m, conf, d)
+        assert real.decidir(m, "ip", "domain", 0, 99, permitir_activo=False).accion == "grafo"
+
+
+def test_exif_persona_exige_70(real):
+    assert real.buscar("media.exif", "image", "person").confianza_minima == 70
+    assert real.decidir("media.exif", "image", "person", 65, 0, permitir_activo=False).accion == "bajo_umbral"
+    assert real.decidir("media.exif", "image", "person", 70, 0, permitir_activo=False).expande
+
+
+def test_github_dominio_cuesta_tres(real):
+    assert real.buscar("username.github", "username", "domain").coste == 3

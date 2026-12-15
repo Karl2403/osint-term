@@ -2,8 +2,6 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import ipaddress
-import re
 import sys
 from pathlib import Path
 
@@ -13,10 +11,12 @@ from rich.table import Table
 
 from . import __version__
 from .core import config, keys
+from .core.detect import CONFIRMAR_BAJO, TYPE_NAMES
+from .core.detect import detect as core_detect
 from .core.explain import explain
 from .core.graph import Graph
 from .core.http import Http, preflight
-from .core.models import E, Entity, Sev
+from .core.models import Entity, Sev
 from .core.ratelimit import Limiter
 from .core.registry import REGISTRY, catalogue, load_modules, select, skipped
 from .core.runner import Runner
@@ -27,67 +27,31 @@ _FAILED = load_modules()
 console = Console()
 COLORS = {Sev.CRIT: "red", Sev.HIGH: "orange1", Sev.MED: "yellow",
           Sev.LOW: "green", Sev.INFO: "blue"}
-CRYPTO_RX = re.compile(r"^(bc1[a-z0-9]{25,62}|[13][a-km-zA-HJ-NP-Z1-9]{25,34}|0x[a-fA-F0-9]{40})$")
-HASH_RX = re.compile(r"^(?:[a-fA-F0-9]{32}|[a-fA-F0-9]{40}|[a-fA-F0-9]{64})$")
-IMAGE_EXT = {".jpg", ".jpeg", ".png", ".webp", ".tif", ".tiff", ".heic", ".gif", ".bmp"}
-DOC_EXT = {".pdf", ".docx", ".xlsx", ".pptx", ".odt", ".ods", ".odp", ".docm", ".xlsm"}
-TYPE_NAMES = {t.value: t for t in E if t not in (E.CERT, E.SOCIAL)}
 
 
-def clean_input(value: str) -> str:
-    v = value.strip()
-    # rutas arrastradas a la terminal: 'ruta con espacios' o "ruta"
-    if len(v) >= 2 and v[0] == v[-1] and v[0] in "'\"":
-        v = v[1:-1]
-    return v.replace("\\ ", " ").strip()
+def confirmar_semilla(ent: Entity, tty: bool | None = None) -> bool:
+    """Confianza < 60: con TTY pide confirmación; sin TTY decide, lo anota y sigue."""
+    det = ent.meta.get("deteccion") or {}
+    if det.get("confianza", 100) >= CONFIRMAR_BAJO:
+        return True
+    tty = sys.stdin.isatty() if tty is None else tty
+    if not tty:
+        det["decidido_sin_tty"] = True
+        console.print(f"[yellow]aviso: «{escape(ent.value)}» tratado como {ent.type.value} "
+                      f"(confianza {det['confianza']}: {escape(det['motivo'])}); sin TTY no se pregunta[/yellow]")
+        return True
+    r = console.input(f"[bold]«{escape(ent.value)}»[/bold] parece {ent.type.value} "
+                      f"(confianza {det['confianza']}: {escape(det['motivo'])}). ¿Continuar? [S/n] ").strip().lower()
+    return r in ("", "s", "si", "sí", "y", "yes")
 
 
-def detect(value: str, forced: str | None = None) -> Entity:
-    """Deduce el tipo de entidad. Lanza ValueError si no es válido."""
-    v = clean_input(value)
-    if not v:
-        raise ValueError("objetivo vacío")
-    if forced:
-        if forced not in TYPE_NAMES:
-            raise ValueError(f"tipo desconocido: {forced}")
-        return Entity(TYPE_NAMES[forced], v)
-    p = Path(v).expanduser()
-    if p.suffix.lower() in IMAGE_EXT | DOC_EXT and not v.lower().startswith(("http://", "https://")):
-        if not p.is_file():
-            raise ValueError(f"no existe el archivo {p}")
-        return Entity(E.IMAGE if p.suffix.lower() in IMAGE_EXT else E.DOC, str(p.resolve()))
-    if v.lower().startswith(("http://", "https://")):
-        return Entity(E.URL, v)
-    if re.fullmatch(r"(?i)AS\d{1,10}", v):
-        return Entity(E.ASN, v)
-    if CRYPTO_RX.match(v):
-        return Entity(E.CRYPTO, v)
-    if HASH_RX.match(v) and not v.isdigit():
-        return Entity(E.HASH, v)
-    try:
-        ipaddress.ip_address(v)
-        return Entity(E.IP, v)
-    except ValueError:
-        pass
-    if "/" in v:
-        try:
-            ipaddress.ip_network(v, strict=False)
-            return Entity(E.CIDR, v)
-        except ValueError:
-            pass
-    if "@" in v and not v.startswith("@") and "." in v.split("@")[-1]:
-        return Entity(E.EMAIL, v)
-    digits = re.sub(r"[\s().-]", "", v)
-    if (digits.startswith("+") and digits[1:].isdigit() and len(digits) >= 8) or (
-            digits.isdigit() and 8 <= len(digits) <= 15):
-        return Entity(E.PHONE, v)
-    if " " in v:
-        return Entity(E.PERSON, v)
-    if "." in v and not v.startswith("@"):
-        ent = Entity.maybe(E.DOMAIN, v)
-        if ent:
-            return ent
-    return Entity(E.USERNAME, v.lstrip("@"))
+def detect(value: str, forced: str | None = None, phone_region: str | None = None) -> Entity:
+    """Entidad del objetivo. Lanza ValueError con el motivo si no es válido."""
+    d = core_detect(value, forced, phone_region=phone_region)
+    if d.entity is None:
+        raise ValueError(d.motivo)
+    d.entity.meta["deteccion"] = {"confianza": d.confianza, "motivo": d.motivo}
+    return d.entity
 
 
 def render(res) -> None:
@@ -142,9 +106,13 @@ async def execute(args) -> int:
         console.print(f"[red]{exc}[/red]")
         return 2
     try:
-        seeds = [detect(t, args.type) for t in args.targets]
+        seeds = [detect(t, args.type, args.phone_region or cfg.get("phone_region") or None)
+                 for t in args.targets]
     except ValueError as exc:
         console.print(f"[red]Objetivo no válido:[/red] {escape(str(exc))}")
+        return 2
+    if not all(confirmar_semilla(s) for s in seeds):
+        console.print("[yellow]Cancelado: usa --type para fijar el tipo.[/yellow]")
         return 2
     err = preflight(cfg)
     if err:
@@ -248,7 +216,8 @@ def build_parser() -> argparse.ArgumentParser:
                "osint ana@ejemplo.com -c email · osint foto.jpg · osint -t company \"Acme SL\"")
     p.add_argument("targets", nargs="*", help="dominio, IP, email, usuario, teléfono, URL, hash, "
                                               "cartera cripto, ASN, imagen o documento")
-    p.add_argument("-t", "--type", choices=sorted(TYPE_NAMES), help="forzar el tipo de objetivo")
+    p.add_argument("-t", "--type", choices=sorted(TYPE_NAMES), help="forzar el tipo de objetivo (gana a la heurística)")
+    p.add_argument("--phone-region", help="región ISO (ES, MX…) para teléfonos sin prefijo internacional")
     p.add_argument("-c", "--category", help="categorías separadas por comas (dns,web,ip,…)")
     p.add_argument("-m", "--only", help="módulos (o categorías) concretos: dns.records,web.headers")
     p.add_argument("-d", "--depth", type=int, default=None, help="niveles de recursión")

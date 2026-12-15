@@ -31,7 +31,7 @@ osint = "osint.cli:main"
 include = ["osint*"]
 
 [tool.setuptools.package-data]
-osint = ["data/*.json", "data/wordlists/*", "report/templates/*.j2"]
+osint = ["data/*.json", "data/*.yaml", "data/wordlists/*", "report/templates/*.j2"]
 
 [[tool.mypy.overrides]]
 module = ["holehe", "holehe.*"]

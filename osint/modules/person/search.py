@@ -26,6 +26,15 @@ def _clean(url: str) -> str:
         "Búsqueda web (DuckDuckGo) + enlaces a buscadores", max_depth=1)
 async def run(ent: Entity, http, cfg) -> list[Result]:
     term = f'"{ent.value}"'
+    if ent.type is E.PHONE:
+        import phonenumbers
+        try:
+            n = phonenumbers.parse(ent.value, str(cfg.get("phone_region", "ES")))
+            e164 = phonenumbers.format_number(n, phonenumbers.PhoneNumberFormat.E164)
+            nat = phonenumbers.format_number(n, phonenumbers.PhoneNumberFormat.NATIONAL)
+            term = f'"{e164}" OR "{nat}"'
+        except phonenumbers.NumberParseException:
+            pass
     out: list[Result] = []
     hits, snippets = [], []
     attempts = [

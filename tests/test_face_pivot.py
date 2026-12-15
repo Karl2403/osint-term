@@ -95,8 +95,8 @@ def test_pivote_con_crudo_guardado_cero_peticiones(tmp_path, known, no_net):
     cfg = {"depth": 2, "known_path": known, "raw_dir": raw, "offline": False,
            "refresh_known": False}
     jobs = fp.enqueue_pivots(Entity(E.PERSON, "Angela Merkel", depth=1), cfg)
-    assert [j["modulo"] for j in jobs] == ["person.search"]
-    found = fp.run_pivots(jobs[0])
+    assert "person.search" in [j["modulo"] for j in jobs]
+    found = fp.run_pivots(next(j for j in jobs if j["modulo"] == "person.search"))
     assert any(h["source"] == "https://de.wikipedia.org/wiki/Angela_Merkel" for h in found)
     cob = cfg["cobertura"]["person.search → Angela Merkel"]
     assert cob["estado"] == "used" and cob["peticiones_red"] == 0 and cob["desde_crudo"] == 1

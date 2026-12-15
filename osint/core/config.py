@@ -17,13 +17,13 @@ USER_DIR = Path.home() / ".config" / "osint-term"
 
 PROFILES: dict[str, dict[str, Any]] = {
     "quick":   {"concurrency": 20, "rate": 6.0, "depth": 1, "safe": True, "harvest": False,
-                "max_entities": 60, "jitter": 0.1},
+                "max_entities": 60, "jitter": 0.1, "max_seconds": 240},
     "passive": {"concurrency": 15, "rate": 4.0, "depth": 2, "safe": True, "harvest": True,
-                "max_entities": 150},
+                "max_entities": 150, "max_seconds": 600},
     "full":    {"concurrency": 12, "rate": 3.0, "depth": 2, "safe": False, "harvest": True,
-                "max_entities": 300},
+                "max_entities": 300, "max_seconds": 900},
     "stealth": {"concurrency": 3, "rate": 0.7, "depth": 1, "safe": True, "tor": True,
-                "jitter": 1.5, "max_entities": 40},
+                "jitter": 1.5, "max_entities": 40, "max_seconds": 900},
 }
 
 PROFILE_INFO = {

@@ -54,6 +54,11 @@ async def run(ent: Entity, http, cfg) -> list[Result]:
         "Google": f"https://www.google.com/search?q={quote_plus(chr(34) + data['nacional'] + chr(34) + ' OR ' + chr(34) + e164 + chr(34))}",
         "Listas de spam (ListaSpam)": f"https://www.listaspam.com/busca.php?Telefono={digits[-9:]}",
         "Tellows": f"https://www.tellows.es/num/{digits[-9:]}",
+        "Truecaller": f"https://www.truecaller.com/search/{(data['region'] or 'es').lower()}/{digits[len(str(num.country_code)):]}",
+        "Sync.me": f"https://sync.me/search/?number={digits}",
+        "Signal": f"https://signal.me/#p/{e164}",
+        "Búsqueda en redes (Google)": "https://www.google.com/search?q=" + quote_plus(
+            f'"{data["internacional"]}" OR "{data["nacional"]}" site:facebook.com OR site:linkedin.com OR site:instagram.com'),
     }
     for name, url in links.items():
         out.append(result(M, "phone", ent, f"Comprobar en {name}", source=url, confidence=50))

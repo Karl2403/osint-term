@@ -11,7 +11,13 @@ M = "ip.rdap"
 async def run(ent: Entity, http, cfg) -> list[Result]:
     if not is_public_ip(ent.value):
         return []
-    data = await http.get_json(f"https://rdap.org/ip/{ent.value}")
+    data = None
+    for base in ("https://rdap.org/ip/", "https://rdap.db.ripe.net/ip/",
+                 "https://rdap.arin.net/registry/ip/"):
+        data = await http.get_json(f"{base}{ent.value}", retries=1)
+        if isinstance(data, dict) and data.get("startAddress"):
+            break
+        data = None
     if not data:
         return [result(M, "ip", ent, "RDAP sin respuesta", kind="error")]
     cidrs = [f"{c.get('v4prefix') or c.get('v6prefix')}/{c.get('length')}"

@@ -13,7 +13,10 @@ HOST_RATES = {
     "crt.sh": 0.5,
     "haveibeenpwned.com": 0.15,   # 10/min en el plan básico
     "api.hackertarget.com": 0.5,
-    "api.xposedornot.com": 0.5,
+    "api.xposedornot.com": 0.2,
+    "rdap.org": 1.0,
+    "rdap.db.ripe.net": 1.0,
+    "rdap.arin.net": 1.0,
     "www.virustotal.com": 0.06,   # 4/min plan gratuito
     "api.shodan.io": 1.0,
     "urlscan.io": 0.5,

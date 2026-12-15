@@ -292,7 +292,7 @@ def consensus(matches: Iterable[Match]) -> list[dict[str, Any]]:
 
 # ── proveedor: yandex ──────────────────────────────────────────────────
 YANDEX_URL = "https://yandex.com/images/search"
-YANDEX_FIXTURE = Path("fixtures/raw_yandex.html")
+YANDEX_FIXTURE = Path("datos/raw/ultimo_yandex.html")
 
 
 _YANDEX_STATE = re.compile(r'<div class="Root" id="ImagesApp-[^"]*" data-state="([^"]*)"')
@@ -353,7 +353,7 @@ def yandex(crop_bytes: bytes, full_bytes: bytes) -> list[Match]:
 
 # ── proveedor: tineye ──────────────────────────────────────────────────
 TINEYE_URL = "https://tineye.com/api/v1/result_json/?sort=score&order=desc"
-TINEYE_FIXTURE = Path("fixtures/raw_tineye.json")
+TINEYE_FIXTURE = Path("datos/raw/ultimo_tineye.json")
 
 
 def parse_tineye(raw_text: str) -> list[Match]:

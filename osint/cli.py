@@ -182,6 +182,12 @@ async def execute(args) -> int:
         await http.close()
         reporter.close()
         written = reporter.write_all(html=not args.no_html)
+        if not args.no_html:
+            try:
+                from .report.informe import build as build_informe
+                written.insert(0, build_informe(str(reporter.dir)))
+            except Exception as exc:  # noqa: BLE001
+                console.print(f"[yellow]no se pudo generar el informe visual: {exc}[/yellow]")
         if args.graph:
             try:
                 written.append(graph.export(reporter.dir / f"graph.{args.graph}", args.graph))
@@ -297,6 +303,11 @@ def main(argv: list[str] | None = None) -> int:
         args.category = None
         args.active = args.active or any(not REGISTRY[m].passive for m in picked)
 
+    import signal
+
+    def _term(*_a) -> None:
+        raise KeyboardInterrupt
+    signal.signal(signal.SIGTERM, _term)
     try:
         return asyncio.run(execute(args))
     except KeyboardInterrupt:

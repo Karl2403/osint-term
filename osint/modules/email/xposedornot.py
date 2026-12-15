@@ -11,7 +11,8 @@ M = "email.xposedornot"
 @module("xposedornot", "email", (E.EMAIL,), "Brechas públicas sin clave (XposedOrNot)")
 async def run(ent: Entity, http, cfg) -> list[Result]:
     status, data = await http.json_status(
-        "GET", f"https://api.xposedornot.com/v1/check-email/{quote(ent.value)}")
+        "GET", f"https://api.xposedornot.com/v1/check-email/{quote(ent.value)}",
+        retries=4, backoff=(4.0, 8.0, 15.0, 20.0))
     if status == 404 or (isinstance(data, dict) and data.get("Error")):
         return [result(M, "email", ent, "XposedOrNot: sin brechas conocidas", confidence=85)]
     if status != 200 or not isinstance(data, dict):

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 import time
 from typing import Any
 
@@ -15,6 +16,16 @@ from .util import FREE_PROVIDERS, base_domain, in_scope, is_public_ip
 # (SPF con IPs, robots/security.txt, ficheros expuestos). En el resto el texto es de terceros
 # (rangos de red, buscadores, brechas…) y generaría ruido.
 HARVEST_FROM = {"dns.records", "web.files", "web.exposed", "dns.axfr"}
+# Dominios que estos módulos devuelven para una IP son alojados en el mismo servidor y no
+# pertenecen al objetivo: se registran en el grafo pero no se investigan.
+COHOSTED = {"ip.internetdb", "ip.shodan", "ip.censys"}
+
+
+# Fallos de servicios externos (caídos, limitados, sin datos): no son errores del módulo.
+# Se registran una sola vez por módulo como "skipped" con el motivo.
+DEGRADED = re.compile(r"no disponible|sin respuesta|no respondió|límite|cuota|tiempo agotado|"
+                      r"sin conexión|sin datos|HTTP \d|Ninguna fuente|no se pudo abrir|"
+                      r"CDX|sin MX|puerto 25", re.I)
 
 
 class Runner:
@@ -32,6 +43,8 @@ class Runner:
         self.status = {"running": 0, "done": 0, "total": 0, "level": 0}
         self.current: set[str] = set()
         self.capped = False
+        self._skipped: set[tuple[str, str]] = set()
+        self.max_seconds = float(cfg.get("max_seconds", 0) or 0)
         self.started = time.time()
 
     # ── alcance ──────────────────────────────────────────────────────────
@@ -84,6 +97,14 @@ class Runner:
 
     # ── ejecución ────────────────────────────────────────────────────────
     def _emit(self, res: Result) -> None:
+        if res.kind == "error" and DEGRADED.search(res.title) and not res.title.startswith("error:"):
+            key = (res.module, re.sub(r"\d+", "N", res.title))
+            if key in self._skipped:
+                return
+            self._skipped.add(key)
+            res.kind, res.severity = "data", Sev.INFO
+            res.title = f"skipped: {res.title}"
+            res.note = res.note or "Fuente externa no disponible en este momento; el resto del análisis continúa."
         self.counts["results"] += 1
         if res.kind == "error":
             self.counts["errors"] += 1
@@ -123,7 +144,7 @@ class Runner:
                     continue
                 res.entity = ne
                 self._emit(res)
-                self._enqueue(ne, explicit=True, src=res.module, depth=d,
+                self._enqueue(ne, explicit=res.module not in COHOSTED, src=res.module, depth=d,
                               max_depth=max_depth, recurse=recurse, nxt=nxt)
                 continue
             if res.kind == "finding":
@@ -162,7 +183,19 @@ class Runner:
             self.counts["modules"] += len(jobs)
             self.status["total"] += len(jobs)
             if jobs:
-                await asyncio.gather(*jobs)
+                left = None
+                if self.max_seconds:
+                    left = self.max_seconds - (time.time() - self.started)
+                try:
+                    if left is not None and left <= 0:
+                        raise asyncio.TimeoutError
+                    await asyncio.wait_for(asyncio.gather(*jobs), left)
+                except asyncio.TimeoutError:
+                    self._emit(result("core.runner", "core", level[0],
+                                      f"Presupuesto de tiempo ({self.max_seconds:.0f}s) agotado: "
+                                      "informe con lo obtenido hasta ahora",
+                                      note="Sube max_seconds en config.yaml para analizar más a fondo."))
+                    break
             level = nxt
             d += 1
             if not recurse or d > depth:

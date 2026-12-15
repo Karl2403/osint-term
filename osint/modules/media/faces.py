@@ -1,0 +1,85 @@
+from __future__ import annotations
+
+import asyncio
+import tempfile
+from pathlib import Path
+
+from ...core.models import E, Entity, Result, Sev, result
+from ...core.registry import module
+
+M = "media.faces"
+
+
+def _pipeline(path: str, depth: int, budget: int) -> dict:
+    """Detección, búsqueda inversa por rostro y pivotes. Bloqueante: corre en un hilo.
+
+    Los pivotes por nombre solo se ejecutan si el nombre candidato pasa el filtro de figura
+    pública de ``face_pivot.is_known_person``; para particulares queda ``skipped``.
+    """
+    from ... import face, face_pivot
+    out_dir = Path(tempfile.mkdtemp(prefix="osint-caras-"))
+    res = face.run(path, out_dir)
+    full = Path(path).read_bytes()
+    subj = next((f for f in res["caras"] if f["sujeto"]), None)
+    crop = Path(subj["recorte"]).read_bytes() if subj else b""
+    if crop:
+        res.update(face.search(crop, full, list(face.PROVIDERS)))
+    else:
+        res.update({"estado": "ok", "cobertura": {}, "clusters": []})
+
+    class Args:
+        pass
+
+    a = Args()
+    a.depth, a.budget, a.offline = depth, budget, False
+    res.update(face_pivot.stage(res, a))
+    return res
+
+
+@module("faces", "media", (E.IMAGE,),
+        "Detecta personas, busca cada rostro en proveedores y pivota con el nombre (solo figuras públicas)",
+        max_depth=0)
+async def run(ent: Entity, http, cfg) -> list[Result]:
+    try:
+        res = await asyncio.to_thread(_pipeline, ent.value, int(cfg.get("face_depth", 2)),
+                                      int(cfg.get("face_budget", 20)))
+    except ImportError as exc:
+        return [result(M, "media", ent, f"skipped: falta dependencia ({exc}); pip install -e .[face]",
+                       kind="error")]
+    except Exception as exc:  # noqa: BLE001
+        return [result(M, "media", ent, f"skipped: {type(exc).__name__}: {exc}"[:200], kind="error")]
+
+    caras = res["caras"]
+    out = [result(M, "media", ent, f"{len(caras)} cara(s) detectada(s)"
+                  + (f" · sujeto principal: calidad {caras[0]['calidad']}" if caras else ""),
+                  kind="finding", severity=Sev.MED if caras else Sev.INFO,
+                  data={"caras": [{k: c[k] for k in ("bbox", "lado", "calidad", "utilizable", "sujeto")}
+                                  for c in caras]}, confidence=80)]
+    for name, c in res.get("cobertura", {}).items():
+        if c["estado"] == "skipped":
+            out.append(result(M, "media", ent, f"skipped {name}: {c['motivo']}", severity=Sev.INFO,
+                              confidence=100))
+    for cl in res.get("clusters", [])[:25]:
+        for pg in cl["paginas"][:3]:
+            out.append(result(M, "media", ent,
+                              f"Rostro/imagen aparece en {cl['dominio']} ({', '.join(cl['proveedores'])})"
+                              + (f": {pg['titulos'][0][:80]}" if pg["titulos"] else ""),
+                              kind="finding", severity=Sev.MED if cl["banda"] == "alta" else Sev.LOW,
+                              source=pg["source_page"], confidence=70 if cl["banda"] == "alta" else 40,
+                              data={"score": pg["score"], "banda": pg["banda_score"]}))
+    persona = res.get("persona")
+    if persona:
+        nombre = persona["value"]
+        out.append(result(M, "media", ent, f"Nombre candidato: {nombre}", kind="finding",
+                          severity=Sev.MED, confidence=45,
+                          note="Inferido de las páginas donde aparece la imagen; puede ser erróneo."))
+        for h in res.get("pivotes", {}).get("hallazgos", [])[:40]:
+            if h.get("kind") == "finding":
+                out.append(result(M, "media", ent, h["title"], kind="finding", severity=Sev.INFO,
+                                  source=h.get("source"), confidence=h.get("confidence", 40),
+                                  data={"via": h.get("module")}))
+    else:
+        motivo = res.get("pivotes", {}).get("cobertura", {})
+        why = next((v["motivo"] for v in motivo.values() if v["estado"] == "skipped"), "sin nombre candidato")
+        out.append(result(M, "media", ent, f"Sin pivotes por nombre: {why}", severity=Sev.INFO, confidence=100))
+    return out

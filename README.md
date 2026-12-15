@@ -45,7 +45,7 @@ El análisis es recursivo: lo que se descubre (IPs, subdominios, correos…) se 
 en el siguiente nivel, pero solo si está **dentro del alcance** (mismo dominio base que
 la semilla) y hasta `max_entities`, para no desbordarse con terceros (CDN, registradores…).
 
-## Módulos (42)
+## Módulos (44)
 
 - **dns**: records (SPF/DMARC/DKIM/CAA/DNSSEC/comodín), whois (RDAP), subdomains
   (crt.sh, certspotter, hackertarget, anubis + resolución), takeover, axfr*, securitytrails†
@@ -54,6 +54,8 @@ la semilla) y hasta `max_entities`, para no desbordarse con terceros (CDN, regis
   wayback, urlscan, dorks
 - **email**: validate, xposedornot, gravatar, holehe, breaches† (HIBP), smtp*
 - **username**: enumerate (26 sitios calibrados), github
+- **person**: public (Wikipedia, Wikidata, OpenAlex, ORCID, GitHub por nombre)
+- **media.faces**: detecta caras, busca el rostro (Yandex, TinEye; Bing/Lens con clave) y pivota por nombre solo si es figura pública verificable (filtro en `face_pivot.is_known_person`); requiere `pip install -e .[face]`
 - **person / company / phone**: search, registry, info
 - **crypto / hash / url / intel**: address, lookup, analyze, virustotal†
 - **leak**: dorks, github†, intelx†
@@ -63,7 +65,7 @@ la semilla) y hasta `max_entities`, para no desbordarse con terceros (CDN, regis
 
 ## Informes
 
-Cada análisis crea `out/<objetivo>-<fecha>/` con `report.html` (filtrable), `report.md`,
+Cada análisis crea además un informe visual autocontenido (`<tipo>-<objetivo>-<fecha>.html`) y crea `out/<objetivo>-<fecha>/` con `report.html` (filtrable), `report.md`,
 `report.json`, `report.csv`, `results.jsonl` y, opcionalmente, el grafo
 (`dot`, `graphml`, `json`, `mermaid`, `neo4j`).
 

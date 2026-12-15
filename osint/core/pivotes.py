@@ -73,13 +73,38 @@ class Pivotes:
     def __init__(self, reglas: list[Regla], umbral: int = UMBRAL_DEFECTO) -> None:
         self.reglas = reglas
         self.umbral = umbral
+        self.avisos: list[str] = []
 
     @classmethod
     def cargar(cls, ruta: Path | None = None, umbral: int = UMBRAL_DEFECTO) -> Pivotes:
         doc = yaml.safe_load((ruta or RUTA).read_text(encoding="utf-8")) or {}
+        if not isinstance(doc, dict):
+            raise TypeError("pivotes.yaml: el documento debe ser un mapa con `version` y `reglas`")
         if doc.get("version") != 1:
             raise ValueError(f"pivotes.yaml: versión no soportada {doc.get('version')!r}")
-        return cls([_regla(r, i) for i, r in enumerate(doc.get("reglas") or [], 1)], umbral)
+        reglas = [_regla(r, i) for i, r in enumerate(doc.get("reglas") or [], 1)]
+        visto: dict[tuple[str, str, str, str], int] = {}
+        for i, r in enumerate(reglas, 1):
+            for d in r.destino_tipos:
+                clave = (r.origen_tipo, r.modulo, d, r.accion)
+                if clave in visto:
+                    raise ValueError(f"regla {i} duplica a la {visto[clave]}: "
+                                     f"{r.modulo} {r.origen_tipo} → {d} ({r.accion})")
+                visto[clave] = i
+        return cls(reglas, umbral)
+
+    @classmethod
+    def cargar_seguro(cls, ruta: Path | None = None, umbral: int = UMBRAL_DEFECTO) -> Pivotes:
+        """Como ``cargar`` pero nunca lanza: un fichero ilegible o inválido deja el motor sin reglas
+        y el motivo en ``avisos`` (el runner lo emite como ``core.pivote``)."""
+        try:
+            return cls.cargar(ruta, umbral)
+        except (ValueError, TypeError, KeyError, yaml.YAMLError, OSError) as exc:
+            motivo = str(exc).splitlines()[0] if str(exc) else type(exc).__name__
+            p = cls([], umbral)
+            p.avisos.append(f"pivotes.yaml no se pudo cargar ({type(exc).__name__}: {motivo}); "
+                            "el análisis sigue sin pivotes")
+            return p
 
     def buscar(self, modulo: str, origen: str, destino: str) -> Regla | None:
         for r in self.reglas:

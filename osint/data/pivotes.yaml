@@ -43,7 +43,7 @@ reglas:
   - {origen_tipo: domain, modulo: web.exposed,        destino_tipo: [domain, ip, email, url], accion: cosechar, confianza_minima: 60, coste: 2, profundidad_maxima: 2, activo: true}
   - {origen_tipo: domain, modulo: web.urlscan,        destino_tipo: domain,   accion: expandir, confianza_minima: 60, coste: 1, profundidad_maxima: 2, activo: false}
   - {origen_tipo: domain, modulo: web.urlscan,        destino_tipo: ip,       accion: expandir, confianza_minima: 60, coste: 1, profundidad_maxima: 2, activo: false}
-  - {origen_tipo: ip,     modulo: web.urlscan,        destino_tipo: domain,   accion: expandir,   confianza_minima: 60, coste: 0, profundidad_maxima: 2, activo: false}
+  - {origen_tipo: ip,     modulo: web.urlscan,        destino_tipo: domain,   accion: expandir, confianza_minima: 60, coste: 1, profundidad_maxima: 2, activo: false}
   - {origen_tipo: domain, modulo: web.wayback,        destino_tipo: domain,   accion: expandir, confianza_minima: 60, coste: 1, profundidad_maxima: 0, activo: false}
   - {origen_tipo: url,    modulo: url.analyze,        destino_tipo: domain,   accion: expandir, confianza_minima: 60, coste: 1, profundidad_maxima: 2, activo: false}
 

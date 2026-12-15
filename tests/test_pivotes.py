@@ -115,3 +115,56 @@ def test_real_cohosted_son_grafo(real):
 def test_real_alias_del_correo_pasa_el_umbral(real):
     d = real.decidir("email.validate", "email", "username", 65, 0, permitir_activo=False)
     assert d.expande
+
+
+# ── carga segura y duplicados ───────────────────────────────────────────────
+def test_duplicado_exacto_se_rechaza(tmp_path):
+    with pytest.raises(ValueError, match="duplica a la 1"):
+        _p(tmp_path, [BASE, dict(BASE)])
+
+
+def test_duplicado_solapado_en_lista_de_cosecha(tmp_path):
+    a = {**BASE, "accion": "cosechar", "destino_tipo": ["domain", "ip"], "coste": 0}
+    b = {**a, "destino_tipo": ["ip", "email"]}
+    with pytest.raises(ValueError, match="duplica"):
+        _p(tmp_path, [a, b])
+
+
+def test_mismo_trio_con_distinta_accion_es_valido(tmp_path):
+    cos = {**BASE, "accion": "cosechar", "destino_tipo": ["domain", "email"], "coste": 0}
+    assert len(_p(tmp_path, [BASE, cos]).reglas) == 2
+
+
+def test_cargar_seguro_yaml_truncado_no_revienta(tmp_path):
+    f = tmp_path / "p.yaml"
+    f.write_text("version: 1\nreglas:\n  - {origen_tipo: domain, modulo: dns.records, destino_tipo: ", encoding="utf-8")
+    p = Pivotes.cargar_seguro(f)
+    assert p.reglas == [] and len(p.avisos) == 1 and "sin pivotes" in p.avisos[0]
+    assert p.decidir("dns.records", "domain", "ip", 99, 0, permitir_activo=True).accion == "sin_regla"
+
+
+def test_cargar_seguro_tipo_inexistente_no_revienta(tmp_path):
+    f = tmp_path / "p.yaml"
+    f.write_text(yaml.safe_dump({"version": 1, "reglas": [{**BASE, "destino_tipo": "inventado"}]}), encoding="utf-8")
+    p = Pivotes.cargar_seguro(f)
+    assert p.reglas == [] and "tipo desconocido" in p.avisos[0]
+
+
+@pytest.mark.parametrize("contenido", ["", "- 1\n- 2\n", "version: 2\nreglas: []\n"])
+def test_cargar_seguro_documentos_raros(tmp_path, contenido):
+    f = tmp_path / "p.yaml"
+    f.write_text(contenido, encoding="utf-8")
+    assert Pivotes.cargar_seguro(f).avisos
+
+
+def test_cargar_seguro_fichero_inexistente(tmp_path):
+    assert Pivotes.cargar_seguro(tmp_path / "no.yaml").avisos
+
+
+def test_cargar_seguro_valido_no_avisa():
+    p = Pivotes.cargar_seguro()
+    assert p.reglas and not p.avisos
+
+
+def test_real_urlscan_ip_dominio_cuesta_uno(real):
+    assert real.buscar("web.urlscan", "ip", "domain").coste == 1

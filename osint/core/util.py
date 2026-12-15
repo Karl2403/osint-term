@@ -30,7 +30,18 @@ DISPOSABLE = {
 ROLE_ACCOUNTS = {"admin", "info", "contact", "contacto", "support", "soporte", "sales",
                  "ventas", "hello", "hola", "office", "webmaster", "postmaster", "abuse",
                  "noreply", "no-reply", "security", "privacy", "billing", "hr", "rrhh",
-                 "marketing", "press", "prensa", "jobs", "empleo", "hostmaster", "root"}
+                 "marketing", "press", "prensa", "jobs", "empleo", "hostmaster", "root",
+                 "ayuda", "help", "mail", "correo", "web", "legal", "team", "equipo", "service",
+                 "servicio", "atencion", "comercial", "reservas", "booking", "careers",
+                 "recruitment", "newsletter", "facturacion", "contabilidad", "administracion",
+                 "donotreply", "mailer-daemon", "notifications", "notificaciones"}
+
+
+def is_role_account(local: str) -> bool:
+    """Buzón genérico de rol (info@, soporte@…). Ignora ``+etiqueta`` y mayúsculas; ``no_reply`` y
+    ``no-reply`` cuentan igual."""
+    base = local.lower().split("+", 1)[0].replace("_", "-")
+    return base in ROLE_ACCOUNTS or base.replace("-", "") in ROLE_ACCOUNTS
 
 
 def base_domain(name: str) -> str:

@@ -193,6 +193,33 @@ def test_source_file_valida_y_javascript_no(tmp_path: Path) -> None:
     assert [f["id"] for f in data["findings"]] == ["f"]
 
 
+# ── resumen ejecutivo: entidades clave y acciones pendientes ─────────────
+def test_resumen_entidades_clave(tmp_path: Path) -> None:
+    person = {"type": "person", "value": "Ana Ruiz", "depth": 1, "parent": "email:a@example.com",
+              "source": "x", "meta": {}}
+    rows = [_row("e1", "email.validate"),
+            {"module": "person.search", "category": "person", "entity": person, "title": "Nombre Ana Ruiz",
+             "kind": "entity", "data": {}, "severity": "medium", "confidence": 80,
+             "source": "https://example.com/p", "note": "", "id": "p1", "ts": 1796900001.0}]
+    data = _build(tmp_path, rows)
+    hl = {h["tipo"]: h for h in data["entidades_resumen"]}
+    assert hl["person"]["total"] == 1 and hl["person"]["valores"] == ["Ana Ruiz"]
+    assert hl["email"]["total"] == 1 and hl["email"]["valores"] == ["a@example.com"]
+    assert "rostro" not in hl and "dominios" not in hl   # solo tipos de _RESUMEN_TIPOS con entidades reales
+
+
+def test_acciones_pendientes_derivan_de_cobertura(tmp_path: Path) -> None:
+    data = _build(tmp_path, [_row("e1", "email.validate")],
+                 {"skipped": {"ip.shodan": "requiere clave: shodan",
+                              "intel.virustotal": "requiere clave: virustotal",
+                              "dns.axfr": ""}})
+    acc = {a["clave_env"]: a for a in data["job"]["acciones"]}
+    assert acc["SHODAN_API_KEY"]["modulos"] == ["ip.shodan"]
+    assert "servicios y vulnerabilidades" in acc["SHODAN_API_KEY"]["info"]
+    assert "VT_API_KEY" in acc
+    assert "dns.axfr" not in str(acc)   # motivo sin clave de API no genera una acción inventada
+
+
 def test_media_faces_va_a_rostro() -> None:
     assert informe.section_of("media.faces") == "rostro"
     assert informe.section_of("face.search") == "rostro"

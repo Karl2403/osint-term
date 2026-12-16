@@ -1,0 +1,77 @@
+# Motor de pivote declarativo (fase 1). Sustituye a HARVEST_FROM y COHOSTED del runner.
+#
+# Una regla dice: cuando `modulo` corre sobre una entidad de tipo `origen_tipo` y devuelve una
+# entidad de tipo `destino_tipo`, esa entidad se trata según `accion`:
+#   expandir  se investiga en el nivel siguiente (si está en alcance, ver abajo)
+#   grafo     se registra en el grafo y NO se investiga (antiguo COHOSTED)
+#   cosechar  se extraen entidades del texto del resultado (antiguo HARVEST_FROM); `destino_tipo` es una
+#             lista explícita de tipos (nunca un comodín: el harvest ciego es lo que más ruido mete)
+#
+# Campos:
+#   confianza_minima    0-100. Una entidad se expande si la confianza del resultado >= max(confianza_minima de
+#                       la regla, pivotes.umbral_expansion de config; 60 por defecto): la regla puede endurecer
+#                       el umbral global para su par, nunca aflojarlo. `grafo` no se filtra por confianza.
+#   coste               unidades de presupuesto que consume expandir (1 consulta pública barata, 2 API con
+#                       cuota, 5 activo). El runner corta por presupuesto acumulado, no solo por profundidad.
+#   profundidad_maxima  nivel máximo (0 = semilla) en el que la regla puede disparar la expansión.
+#   activo              true: solo con -p full, -p auto o --active.
+#
+# Lo que NO se configura aquí y manda siempre: el alcance (`in_scope`) decide si una entidad puede
+# entrar; las reglas deciden qué módulo corre sobre ella. Una regla nunca mete entidades fuera de alcance.
+# Sin regla para un par (modulo, destino_tipo), la entidad se registra en el grafo y no se expande, y el
+# runner emite un aviso `core.pivote` (una vez por análisis y par) para que se corrija este fichero.
+# Toda regla de un módulo activo lleva coste > 0: el presupuesto acumulado tiene que poder frenarla.
+version: 1
+reglas:
+  # ── DNS ───────────────────────────────────────────────────────────────
+  - {origen_tipo: domain, modulo: dns.records,        destino_tipo: ip,       accion: expandir, confianza_minima: 60, coste: 1, profundidad_maxima: 2, activo: false}
+  - {origen_tipo: domain, modulo: dns.records,        destino_tipo: domain,   accion: expandir, confianza_minima: 60, coste: 1, profundidad_maxima: 2, activo: false}
+  - {origen_tipo: domain, modulo: dns.records,        destino_tipo: email,    accion: expandir, confianza_minima: 60, coste: 1, profundidad_maxima: 2, activo: false}
+  - {origen_tipo: domain, modulo: dns.records,        destino_tipo: [domain, ip, email, url], accion: cosechar, confianza_minima: 60, coste: 0, profundidad_maxima: 2, activo: false}
+  - {origen_tipo: domain, modulo: dns.subdomains,     destino_tipo: domain,   accion: expandir, confianza_minima: 60, coste: 1, profundidad_maxima: 2, activo: false}
+  - {origen_tipo: domain, modulo: dns.securitytrails, destino_tipo: domain,   accion: expandir, confianza_minima: 60, coste: 2, profundidad_maxima: 2, activo: false}
+  - {origen_tipo: domain, modulo: dns.whois,          destino_tipo: email,    accion: expandir, confianza_minima: 60, coste: 1, profundidad_maxima: 1, activo: false}
+  - {origen_tipo: domain, modulo: dns.axfr,           destino_tipo: domain,   accion: expandir, confianza_minima: 60, coste: 5, profundidad_maxima: 2, activo: true}
+  - {origen_tipo: domain, modulo: dns.axfr,           destino_tipo: [domain, ip, email, url], accion: cosechar, confianza_minima: 60, coste: 5, profundidad_maxima: 2, activo: true}
+
+  # ── Web ───────────────────────────────────────────────────────────────
+  - {origen_tipo: domain, modulo: web.tls,            destino_tipo: domain,   accion: expandir, confianza_minima: 60, coste: 1, profundidad_maxima: 2, activo: false}
+  - {origen_tipo: domain, modulo: web.headers,        destino_tipo: email,    accion: expandir, confianza_minima: 60, coste: 1, profundidad_maxima: 1, activo: false}
+  - {origen_tipo: url,    modulo: web.headers,        destino_tipo: email,    accion: expandir, confianza_minima: 60, coste: 1, profundidad_maxima: 1, activo: false}
+  - {origen_tipo: domain, modulo: web.files,          destino_tipo: email,    accion: expandir, confianza_minima: 60, coste: 1, profundidad_maxima: 2, activo: false}
+  - {origen_tipo: domain, modulo: web.files,          destino_tipo: [domain, ip, email, url], accion: cosechar, confianza_minima: 60, coste: 0, profundidad_maxima: 2, activo: false}
+  - {origen_tipo: domain, modulo: web.exposed,        destino_tipo: username, accion: expandir, confianza_minima: 60, coste: 2, profundidad_maxima: 1, activo: true}
+  - {origen_tipo: domain, modulo: web.exposed,        destino_tipo: [domain, ip, email, url], accion: cosechar, confianza_minima: 60, coste: 2, profundidad_maxima: 2, activo: true}
+  - {origen_tipo: domain, modulo: web.urlscan,        destino_tipo: domain,   accion: expandir, confianza_minima: 60, coste: 1, profundidad_maxima: 2, activo: false}
+  - {origen_tipo: domain, modulo: web.urlscan,        destino_tipo: ip,       accion: expandir, confianza_minima: 60, coste: 1, profundidad_maxima: 2, activo: false}
+  - {origen_tipo: ip,     modulo: web.urlscan,        destino_tipo: domain,   accion: expandir, confianza_minima: 60, coste: 1, profundidad_maxima: 2, activo: false}
+  - {origen_tipo: domain, modulo: web.wayback,        destino_tipo: domain,   accion: expandir, confianza_minima: 60, coste: 1, profundidad_maxima: 0, activo: false}
+  - {origen_tipo: url,    modulo: url.analyze,        destino_tipo: domain,   accion: expandir, confianza_minima: 60, coste: 1, profundidad_maxima: 2, activo: false}
+
+  # ── IP / ASN ──────────────────────────────────────────────────────────
+  - {origen_tipo: ip,     modulo: ip.geo,             destino_tipo: asn,      accion: expandir, confianza_minima: 60, coste: 1, profundidad_maxima: 2, activo: false}
+  - {origen_tipo: ip,     modulo: ip.geo,             destino_tipo: domain,   accion: expandir, confianza_minima: 60, coste: 1, profundidad_maxima: 2, activo: false}
+  # Dominios co-alojados: se grafican, no se expanden (antiguo COHOSTED).
+  - {origen_tipo: ip,     modulo: ip.internetdb,      destino_tipo: domain,   accion: grafo,    confianza_minima: 0,  coste: 0, profundidad_maxima: 2, activo: false}
+  - {origen_tipo: ip,     modulo: ip.shodan,          destino_tipo: domain,   accion: grafo,    confianza_minima: 0,  coste: 0, profundidad_maxima: 2, activo: false}
+  - {origen_tipo: ip,     modulo: ip.censys,          destino_tipo: domain,   accion: grafo,    confianza_minima: 0,  coste: 0, profundidad_maxima: 2, activo: false}
+
+  # ── Correo / alias ────────────────────────────────────────────────────
+  - {origen_tipo: email,    modulo: email.validate,   destino_tipo: domain,   accion: expandir, confianza_minima: 60, coste: 1, profundidad_maxima: 2, activo: false}
+  - {origen_tipo: email,    modulo: email.validate,   destino_tipo: username, accion: expandir, confianza_minima: 65, coste: 2, profundidad_maxima: 2, activo: false}
+  - {origen_tipo: email,    modulo: email.holehe,     destino_tipo: username, accion: expandir, confianza_minima: 60, coste: 2, profundidad_maxima: 2, activo: false}
+  - {origen_tipo: email,    modulo: email.gravatar,   destino_tipo: username, accion: expandir, confianza_minima: 60, coste: 2, profundidad_maxima: 2, activo: false}
+  - {origen_tipo: username, modulo: username.github,  destino_tipo: domain,   accion: expandir, confianza_minima: 60, coste: 3, profundidad_maxima: 2, activo: false}
+  - {origen_tipo: username, modulo: username.github,  destino_tipo: email,    accion: expandir, confianza_minima: 60, coste: 1, profundidad_maxima: 2, activo: false}
+
+  # ── Medios / documentos ───────────────────────────────────────────────
+  - {origen_tipo: image,  modulo: media.exif,         destino_tipo: person,   accion: expandir, confianza_minima: 70, coste: 2, profundidad_maxima: 1, activo: false}
+  - {origen_tipo: image,  modulo: media.exif,         destino_tipo: email,    accion: expandir, confianza_minima: 60, coste: 1, profundidad_maxima: 1, activo: false}
+  - {origen_tipo: image,  modulo: media.exif,         destino_tipo: phone,    accion: expandir, confianza_minima: 60, coste: 1, profundidad_maxima: 1, activo: false}
+  - {origen_tipo: image,  modulo: media.exif,         destino_tipo: url,      accion: expandir, confianza_minima: 60, coste: 1, profundidad_maxima: 1, activo: false}
+  - {origen_tipo: image,  modulo: media.exif,         destino_tipo: hash,     accion: expandir, confianza_minima: 60, coste: 1, profundidad_maxima: 1, activo: false}
+  - {origen_tipo: doc,    modulo: media.docmeta,      destino_tipo: email,    accion: expandir, confianza_minima: 60, coste: 1, profundidad_maxima: 1, activo: false}
+  - {origen_tipo: doc,    modulo: media.docmeta,      destino_tipo: hash,     accion: expandir, confianza_minima: 60, coste: 1, profundidad_maxima: 1, activo: false}
+
+  # ── Cripto ────────────────────────────────────────────────────────────
+  - {origen_tipo: crypto, modulo: crypto.address,     destino_tipo: crypto,   accion: expandir, confianza_minima: 60, coste: 2, profundidad_maxima: 1, activo: false}

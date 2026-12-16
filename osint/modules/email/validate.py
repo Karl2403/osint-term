@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from ...core.models import E, Entity, Result, Sev, result
 from ...core.registry import module
-from ...core.util import DISPOSABLE, FREE_PROVIDERS, ROLE_ACCOUNTS
+from ...core.util import DISPOSABLE, FREE_PROVIDERS, is_role_account
 from ..dns._resolver import NXDOMAIN, query
 
 M = "email.validate"
@@ -19,12 +19,12 @@ async def run(ent: Entity, http, cfg) -> list[Result]:
                       f"Dominio {domain}: {'acepta correo' if mx else 'SIN servidor de correo (MX)'}"
                       f" · proveedor {kind}",
                       kind="finding", severity=Sev.INFO if mx else Sev.MED,
-                      data={"mx": mx, "tipo": kind, "rol": local in ROLE_ACCOUNTS}, confidence=95,
+                      data={"mx": mx, "tipo": kind, "rol": is_role_account(local)}, confidence=95,
                       note="" if mx else "Sin MX el buzón no puede recibir correo: probablemente no existe."))
     if domain in DISPOSABLE:
         out.append(result(M, "email", ent, "Correo desechable/temporal", kind="finding",
                           severity=Sev.MED, confidence=90))
-    if local in ROLE_ACCOUNTS:
+    if is_role_account(local):
         out.append(result(M, "email", ent, f"Buzón genérico de rol ({local}@)",
                           note="Dirección de departamento, no de una persona concreta."))
 
@@ -35,10 +35,12 @@ async def run(ent: Entity, http, cfg) -> list[Result]:
                               entity=d, confidence=95))
     # el alias del correo suele reutilizarse como nombre de usuario
     alias = local.split("+", 1)[0]
-    if ent.depth == 0 and local not in ROLE_ACCOUNTS and len(alias) >= 4 and alias.replace(
+    if ent.depth == 0 and not is_role_account(local) and len(alias) >= 4 and alias.replace(
             ".", "").replace("_", "").replace("-", "").isalnum():
         u = Entity.maybe(E.USERNAME, alias)
         if u:
             out.append(result(M, "email", ent, f"Posible alias reutilizado: {u.value}",
-                              kind="entity", entity=u, confidence=40))
+                              kind="entity", entity=u, confidence=65,
+                              source=f"finding:{out[0].id}", source_kind="derived",
+                              note="Alias inferido del local-part del correo, no observado en ninguna fuente."))
     return out

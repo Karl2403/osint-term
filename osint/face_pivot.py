@@ -4,7 +4,8 @@
   encabezados, títulos de los resultados de proveedor y slug de la URL.
 - ``build_person``: entidad person candidata con aristas ``appears_in`` / ``same_as``
   y la justificación de cada una.
-- ``is_known_person``: filtro de figura pública. Es el único sitio donde vive.
+- ``is_known_person``: filtro opcional de figura pública (``exigir_figura_publica``, apagado
+  por defecto: se pivota cualquier nombre candidato). Es el único sitio donde vive el filtro.
 - ``enqueue_pivots`` / ``run_pivots``: jobs con los módulos del registro para la entidad
   (las mismas reglas de ``core.registry.select`` que usa el runner), con depth y budget.
   Las peticiones de los módulos leen primero ``datos/raw/<sha1>.html``; solo salen a red
@@ -355,21 +356,32 @@ def _cfg(config: dict[str, Any]) -> dict[str, Any]:
     config.setdefault("cobertura", {})
     config.setdefault("gastado", 0)
     config.setdefault("refresh_known", not config["offline"])
+    # Por defecto se pivota cualquier nombre candidato, sea o no figura pública: el encargo
+    # (2026-12-16) es agotar la investigación sobre la persona identificada, no solo sobre
+    # celebridades. Ver docs/decisiones/0008-pivote-sin-filtro-figura-publica.md.
+    config.setdefault("exigir_figura_publica", False)
+    # Contrato de todo módulo del registro: cfg["keys"] existe siempre (dict nombre→valor,
+    # solo claves con valor real). Sin esto, cualquier módulo pivotado que lea una clave de
+    # API (person.public, username.github, email.holehe, dns.securitytrails…) revienta con
+    # KeyError en vez de degradar — bug real visto en pruebas (2026-12-16, imagen real).
+    if config.get("keys") is None:
+        from .core.config import load_keys
+        config["keys"] = load_keys()
     return config
 
 
 def enqueue_pivots(entity: Entity, config: dict[str, Any]) -> list[dict[str, Any]]:
     """Jobs para ``entity`` con los módulos que ``registry.select`` da para su tipo.
 
-    config: depth, budget, offline, raw_dir, known_path; ``cobertura`` y ``gastado`` se
-    rellenan aquí y los comparten todos los jobs.
+    config: depth, budget, offline, raw_dir, known_path, exigir_figura_publica; ``cobertura``
+    y ``gastado`` se rellenan aquí y los comparten todos los jobs.
     """
     cfg = _cfg(config)
     cob = cfg["cobertura"]
     if entity.depth >= cfg["depth"]:
         cob[entity.key] = {"estado": "skipped", "motivo": f"profundidad {entity.depth} ≥ {cfg['depth']}"}
         return []
-    if entity.type is E.PERSON and not is_known_person(
+    if cfg["exigir_figura_publica"] and entity.type is E.PERSON and not is_known_person(
             entity.value, refresh=cfg["refresh_known"], path=cfg.get("known_path")):
         cob[entity.key] = {"estado": "skipped", "motivo": NOT_PUBLIC}
         return []
@@ -455,16 +467,21 @@ def saved_raws(crop: bytes) -> list[tuple[str, str]]:
 
 
 def add_args(ap: Any) -> None:
-    ap.add_argument("--depth", type=int, default=0, help="profundidad de pivotes (0 = sin pivotes)")
-    ap.add_argument("--budget", type=int, default=20, help="máximo de pivotes a ejecutar")
+    ap.add_argument("--depth", type=int, default=2,
+                    help="profundidad de pivotes sobre el nombre candidato (defecto 2: automático; 0 = sin pivotes)")
+    ap.add_argument("--budget", type=int, default=40, help="máximo de pivotes a ejecutar")
     ap.add_argument("--offline", action="store_true", help="pivotes solo desde datos/raw/")
+    ap.add_argument("--requiere-figura-publica", action="store_true",
+                    help="no pivotar un nombre salvo que sea figura pública verificable "
+                         "(por defecto se pivota cualquier nombre candidato)")
 
 
 def stage(res: dict[str, Any], args: Any) -> dict[str, Any]:
     """Nombre candidato y pivotes para el informe de osint.face. Nunca lanza."""
-    if getattr(args, "depth", 0) <= 0:
+    if getattr(args, "depth", 2) <= 0:
         return {}
-    cfg = _cfg({"depth": args.depth, "budget": args.budget, "offline": args.offline})
+    cfg = _cfg({"depth": args.depth, "budget": args.budget, "offline": args.offline,
+               "exigir_figura_publica": getattr(args, "requiere_figura_publica", False)})
     try:
         subj = next((f for f in res.get("caras", []) if f.get("sujeto")), None)
         crop = Path(subj["recorte"]).read_bytes() if subj else b""

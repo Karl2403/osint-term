@@ -200,6 +200,65 @@ _HTTP_RX = re.compile(r"^https?://\S+$", re.IGNORECASE)
 SOURCE_KINDS = ("url", "local", "derived")
 _LOCAL_RX = re.compile(r"^(?:local://[\w.\-]+|file:///\S+)$", re.IGNORECASE)
 
+# ── resumen ejecutivo: entidades clave y acciones pendientes ───────────
+_RESUMEN_TIPOS = [("person", "Personas"), ("email", "Correos"), ("phone", "Teléfonos"),
+                  ("username", "Usuarios / alias"), ("social", "Perfiles sociales"),
+                  ("domain", "Dominios"), ("ip", "IPs"), ("company", "Empresas"), ("crypto", "Carteras")]
+_REQUIERE_RX = re.compile(r"requiere clave:\s*(.+)$", re.IGNORECASE)
+_ENV_VAR_RX = re.compile(r"\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+){1,4}\b")
+
+
+def entity_highlights(entities: list[dict], findings: list[dict], max_vals: int = 6) -> list[dict[str, Any]]:
+    """Entidades clave por tipo, ordenadas por confianza máxima, para el resumen."""
+    by_type: dict[str, list[dict]] = {}
+    for e in entities:
+        by_type.setdefault(e["type"], []).append(e)
+    conf: dict[str, int] = {}
+    for f in findings:
+        if f["kind"] != "error":
+            conf[f["entity"]] = max(conf.get(f["entity"], 0), f["confidence"])
+    out: list[dict[str, Any]] = []
+    for t, label in _RESUMEN_TIPOS:
+        ents = by_type.get(t)
+        if not ents:
+            continue
+        ents = sorted(ents, key=lambda e: (-conf.get(e["key"], 0), e["value"]))
+        out.append({"tipo": t, "etiqueta": label, "total": len(ents),
+                    "valores": [e["value"] for e in ents[:max_vals]]})
+    return out
+
+
+def _claves_de_motivo(motivo: str) -> list[str]:
+    """Variables de entorno de API citadas en un motivo de omisión (nunca inventadas)."""
+    from ..core.config import KEY_ENV
+    claves: list[str] = []
+    m = _REQUIERE_RX.search(motivo or "")
+    if m:
+        for name in (x.strip() for x in m.group(1).split(",")):
+            env = KEY_ENV.get(name)
+            if env and env not in claves:
+                claves.append(env)
+    for env in _ENV_VAR_RX.findall(motivo or ""):
+        if env not in claves:
+            claves.append(env)
+    return claves
+
+
+def pending_actions(coverage: list[dict]) -> list[dict[str, Any]]:
+    """Claves de API que ampliarían la cobertura, derivadas literalmente de los motivos de Cobertura."""
+    from ..core.config import KEY_ENV, KEY_INFO
+    info_por_env = {env: KEY_INFO.get(name, "") for name, env in KEY_ENV.items()}
+    seen: dict[str, dict[str, Any]] = {}
+    for c in coverage:
+        if c.get("status") != "omitido" or not c.get("motivo"):
+            continue
+        for env in _claves_de_motivo(c["motivo"]):
+            a = seen.setdefault(env, {"clave_env": env, "info": info_por_env.get(env, ""), "modulos": []})
+            mod = str(c["module"]).split(":")[0]
+            if mod not in a["modulos"]:
+                a["modulos"].append(mod)
+    return sorted(seen.values(), key=lambda a: a["clave_env"])
+
 
 def classify_source(r: dict) -> tuple[str, str] | None:
     """(source_kind, source_url) si el hallazgo tiene fuente válida y retrieved_at, o None.
@@ -404,6 +463,8 @@ def build_data(job_dir: Path, job: dict[str, Any]) -> dict[str, Any]:
         "images": images, "geo": geo,
         "coverage": sorted(cov.values(), key=lambda c: c["module"]),
     }
+    data["entidades_resumen"] = entity_highlights(data["entities"], data["findings"])
+    data["job"]["acciones"] = pending_actions(data["coverage"])
     body = safe_json({k: v for k, v in data.items() if k != "integrity"})
     data["integrity"] = {"sha256": hashlib.sha256(body.encode("utf-8")).hexdigest(),
                          "algo": "sha256 del JSON canónico sin este campo"}

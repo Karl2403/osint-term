@@ -70,13 +70,24 @@ def test_build_person_entidad_y_aristas():
     assert all(e["de"] == "person:Angela Merkel" and e["justificacion"] for e in edges)
 
 
-def test_filtro_figura_publica(known, no_net):
+def test_filtro_figura_publica_apagado_por_defecto(known, no_net):
+    """Por defecto se pivota cualquier nombre candidato: ver docs/decisiones/0008."""
     assert fp.is_known_person("angela  MERKEL", path=known)
     assert not fp.is_known_person("Arnaud Francois", path=known)
     cfg = {"depth": 2, "known_path": known, "offline": True}
+    jobs = fp.enqueue_pivots(Entity(E.PERSON, "Arnaud Francois", depth=1), cfg)
+    assert jobs and all(j["entidad"].value == "Arnaud Francois" for j in jobs)
+    assert "person:Arnaud Francois" not in cfg["cobertura"]
+
+
+def test_filtro_figura_publica_opt_in(known, no_net):
+    cfg = {"depth": 2, "known_path": known, "offline": True, "exigir_figura_publica": True}
     assert fp.enqueue_pivots(Entity(E.PERSON, "Arnaud Francois", depth=1), cfg) == []
     assert cfg["cobertura"]["person:Arnaud Francois"] == {"estado": "skipped",
                                                           "motivo": fp.NOT_PUBLIC}
+    cfg2 = {"depth": 2, "known_path": known, "offline": True, "exigir_figura_publica": True,
+            "refresh_known": False}
+    assert fp.enqueue_pivots(Entity(E.PERSON, "Angela Merkel", depth=1), cfg2) != []
 
 
 def test_depth_y_budget(known, no_net):
@@ -101,6 +112,16 @@ def test_pivote_con_crudo_guardado_cero_peticiones(tmp_path, known, no_net):
     cob = cfg["cobertura"]["person.search → Angela Merkel"]
     assert cob["estado"] == "used" and cob["peticiones_red"] == 0 and cob["desde_crudo"] == 1
     assert no_net == []
+
+
+def test_cfg_siempre_trae_keys_para_los_modulos(monkeypatch, known, no_net):
+    """Bug real (2026-12-16): person.public (y cualquier módulo con requires_keys) hacía
+    cfg["keys"][...] y reventaba con KeyError al pivotar, porque _cfg() no ponía "keys"."""
+    monkeypatch.setattr(fp, "load_modules", lambda: None)
+    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+    cfg = fp._cfg({"offline": True})
+    assert cfg["keys"] == {} or "github" not in cfg["keys"]
+    assert isinstance(cfg["keys"], dict)
 
 
 def test_run_pivots_nunca_lanza(known):

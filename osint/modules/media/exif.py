@@ -95,6 +95,28 @@ NOT_NAMES = {"unknown", "desconocido", "camera owner", "owner", "picasa", "user"
              "admin", "administrator", "default", "none", "n/a"}
 
 
+# Marcas, modelos y software que aparecen en campos de autor/creador y no son personas. Un nombre se
+# descarta si TODAS sus palabras están aquí (así "Sony Martinez" sigue siendo una persona).
+EQUIPO_Y_SOFTWARE = {
+    "canon", "nikon", "sony", "apple", "samsung", "huawei", "xiaomi", "google", "pixel", "iphone", "ipad",
+    "galaxy", "gopro", "hero", "dji", "mavic", "fujifilm", "fuji", "olympus", "panasonic", "lumix", "leica",
+    "pentax", "ricoh", "sigma", "tamron", "hasselblad", "kodak", "casio", "oppo", "oneplus", "motorola",
+    "lg", "htc", "nokia", "xperia", "eos", "rebel", "powershot", "coolpix", "alpha", "cybershot", "camera",
+    "digital", "corporation", "corp", "inc", "ltd", "co", "adobe", "photoshop", "lightroom", "illustrator",
+    "bridge", "elements", "gimp", "snapseed", "picasa", "microsoft", "windows", "android", "ios", "macos",
+    "capture", "one", "affinity", "photo", "darktable", "paint", "net", "canva", "instagram", "whatsapp",
+    "facebook", "photos", "pro", "max", "plus", "ultra", "mini", "classic", "scanner", "scan", "image",
+    "imagen", "foto", "software", "editor", "viewer", "raw", "dxo", "luminar", "pixelmator", "acdsee",
+}
+EQUIPO_TAGS = ("Make", "Model", "Software", "CreatorTool", "ProcessingSoftware", "HostComputer",
+               "UniqueCameraModel", "DeviceManufacturer", "DeviceModel", "LensMake", "LensModel")
+
+
+def _es_equipo(nombre: str, equipo: set[str]) -> bool:
+    n = nombre.lower().strip()
+    return n in equipo or all(t in EQUIPO_Y_SOFTWARE for t in re.findall(r"[^\W\d_]+", n))
+
+
 def _ratio(v) -> float:
     try:
         return float(v)
@@ -240,6 +262,8 @@ def identities(tags: dict) -> dict[str, list[str]]:
     emails: list[str] = []
     phones: list[str] = []
     urls: list[str] = []
+    equipo = {v.lower().strip() for k, v in tags.items()
+              if k.split(":")[-1] in EQUIPO_TAGS and isinstance(v, str) and v.strip()}
     for full, val in tags.items():
         name = full.split(":")[-1]
         if _blank(val) or name in ("Formato", "Tamaño", "Modo"):
@@ -250,7 +274,7 @@ def identities(tags: dict) -> dict[str, list[str]]:
         if name in NAME_FIELDS:
             for part in re.split(r"[;,/|]| and | y ", val):
                 n = _clean_name(part)
-                if n and n not in names:
+                if n and not _es_equipo(n, equipo) and n not in names:
                     names.append(n)
         if name in ("CreatorWorkTelephone", "CiTelWork", "Contact"):
             phones += [p.strip() for p in PHONE_RX.findall(val) if p.strip() not in phones]
